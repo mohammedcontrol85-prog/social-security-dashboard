@@ -2,7 +2,8 @@
 // claude.use('db') و claude.use('assets') و claude.use('mcp').
 (() => {
   const LS_API = "ssd_api", LS_KEY = "ssd_key";
-  const cfg = () => ({ api: localStorage.getItem(LS_API) || (window.SSD && window.SSD.api) || "", key: localStorage.getItem(LS_KEY) || "" });
+  const cfg = () => ({ api: (window.SSD && window.SSD.api) || "", key: localStorage.getItem(LS_KEY) || "" });
+  try { localStorage.removeItem(LS_API); } catch (e) {}
   let api = "", key = "";
   const fail = j => { const e = new Error(j.error || "error"); e.code = j.error; return e; };
 
@@ -134,26 +135,25 @@
     const box = document.createElement("div");
     box.id = "ssd-gate";
     box.innerHTML = '<form class="card"><h2>الضمان الاجتماعي</h2><p>اكتب الرمز السري حتى تفتح البيانات.</p>' +
-      '<label>رابط السكربت<input id="ssd-api" type="url" dir="ltr" required></label>' +
       '<label>الرمز السري<input id="ssd-key" type="password" autocomplete="current-password" required></label>' +
       '<button type="submit">دخول</button><p id="ssd-msg" role="status"></p></form>';
     document.body.appendChild(box);
-    const apiIn = box.querySelector("#ssd-api"), keyIn = box.querySelector("#ssd-key"), msg = box.querySelector("#ssd-msg");
-    apiIn.value = c.api; keyIn.value = c.key;
-    if (c.api && window.SSD && window.SSD.api === c.api) apiIn.closest("label").hidden = true;
+    const keyIn = box.querySelector("#ssd-key"), msg = box.querySelector("#ssd-msg");
+    keyIn.value = c.key;
     box.querySelector("form").addEventListener("submit", async ev => {
       ev.preventDefault();
-      api = apiIn.value.trim(); key = keyIn.value;
+      api = cfg().api; key = keyIn.value;
+      if (!api) { msg.textContent = "رابط السكربت ناقص بملف config.js."; return; }
       msg.textContent = "جاري الدخول…";
       try {
         await pull();
-        localStorage.setItem(LS_API, api); localStorage.setItem(LS_KEY, key);
+        localStorage.setItem(LS_KEY, key);
         box.remove(); resolveReady(); addLogout();
       } catch (e) {
         msg.textContent = e.code === "bad_key" ? "الرمز السري غلط." : "تعذّر الاتصال بالسكربت: " + (e.message || e);
       }
     });
-    if (c.api && c.key) box.querySelector("form").requestSubmit();
+    if (c.key) box.querySelector("form").requestSubmit();
   }
   function addLogout() {
     const b = document.createElement("button");
