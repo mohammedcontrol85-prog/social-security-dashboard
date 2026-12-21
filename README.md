@@ -1,33 +1,16 @@
-# موقع الضمان الاجتماعي
+# الضمان الاجتماعي — داشبورد الموظفين
 
-موقع ثابت (HTML فقط) ينشر على GitHub Pages. ما بيه أي بيانات موظفين:
-كل البيانات تنقرا وتنكتب بالدرايف بعد تسجيل الدخول بحساب Google.
+موقع ثابت على GitHub Pages. البيانات محفوظة بشيت Google («الضمان الاجتماعي - بيانات الموقع»)
+والمستمسكات بفولدرات الموظفين بالدرايف. الموقع يكلم Google Apps Script، والسكربت هو اللي يقرأ ويكتب.
 
-## وين تروح البيانات
-- `hr-data.json` بالفولدر الرئيسي بالدرايف: بيانات الموظفين والمستمسكات (قاعدة البيانات).
-- فولدر لكل موظف داخل الفولدر الرئيسي: المستمسكات تنتقل له تلقائياً.
-- `مرفقات الموقع`: مكان مؤقت للملفات المرفوعة قبل ما تنتقل لفولدر الموظف، وصور الموظفين.
-- الشيت المربوط: يتحدث تلقائياً بكل تعديل (تبويبات الشركة، المنظمة، الملخص).
+## الملفات
+- `index.html` و `style.css` و `app.js`: الداشبورد.
+- `store.js`: يكلم السكربت بدل قاعدة بيانات Claude، ويطلب الرمز السري عند الدخول (ينحفظ بالمتصفح فقط).
+- `config.js`: رابط السكربت (Web app URL).
+- `apps-script/Code.gs`: كود السكربت.
 
-## الإعداد (مرة وحدة)
-1. افتح https://console.cloud.google.com وسوّي مشروع جديد.
-2. من APIs & Services > Library فعّل **Google Drive API** و **Google Sheets API**.
-3. من OAuth consent screen اختار External، واكتب اسم التطبيق، وضيف إيميلك بـ Test users.
-4. من Credentials > Create credentials > OAuth client ID اختار **Web application**،
-   وبـ Authorized JavaScript origins ضيف:
-   - `https://<اسم-حسابك>.github.io`
-   - `http://localhost:8000` (للتجربة على الحاسبة)
-5. انسخ الـ Client ID وحطه بملف `config.js` مكان `PUT_YOUR_CLIENT_ID...`.
+## الشيت
+تبويبات: `employees` و `promotions` و `docs` و `folders`، والصف الأول عناوين الأعمدة.
 
-## التجربة على الحاسبة
-```
-cd ~/Documents/social-security-site
-python3 -m http.server 8000
-```
-وافتح http://localhost:8000
-
-## النشر على GitHub Pages
-من إعدادات المستودع: Settings > Pages > Deploy from a branch > main / root.
-
-## تنبيه
-لا ترفع `hr-data.json` أو أي ملف بيه أسماء أو أرقام أو صور هويات للمستودع.
+## ملاحظة
+الرمز السري ما ينكتب بأي ملف بالمستودع. يتخزن بـ Script Properties باسم `KEY`.
