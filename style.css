@@ -233,3 +233,4 @@ body{margin:0;padding:16px;background:var(--color-bg);color:var(--color-fg);font
 #ssd-gate button{font:inherit;font-size:17px;min-height:44px;border:0;border-radius:8px;background:#c8371e;color:#fff;cursor:pointer}
 #ssd-msg{min-height:1.5em;color:#555}
 #ssd-logout{position:fixed;bottom:12px;left:12px;z-index:50;font:inherit;font-size:14px;padding:8px 14px;min-height:40px;border-radius:8px;border:1px solid #bbb;background:#fff;color:#171513;cursor:pointer}
+#ssd-gate label[hidden]{display:none}
