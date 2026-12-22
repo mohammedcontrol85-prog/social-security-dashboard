@@ -18,8 +18,8 @@ dash.calc('staff', {
   title: 'الموظفون: الراتب الحالي والحالة',
   description: 'لكل موظف: آخر راتب نافذ بعد الترقيات، مجموع الزيادات، مدة الخدمة من تاريخ الاحتساب لليوم أو لتاريخ الخروج، والحالة.',
   fn: (employees) => {
-    const now = new Date();
-    const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    // اليوم بتوقيت بغداد
+    const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
     const n = (v) => (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v;
     return employees.map((r) => {
       const salary = n(r.salary), s1 = n(r.salary1), s2 = n(r.salary2);
@@ -30,7 +30,8 @@ dash.calc('staff', {
       if (!/^\d{8,}$/.test(String(r.ssn || '').trim())) missing.push('رقم الضمان');
       if (!r.start) missing.push('تاريخ الاحتساب');
       if (salary == null) missing.push('الراتب');
-      const left = r.status === 'غادر';
+      // الحالة تنحسب من تاريخ الخروج: من يوم الخروج يصير «غادر»، وقبله «نشط»
+      const left = /^\d{4}-\d{2}-\d{2}$/.test(String(r.left_date || '')) && r.left_date <= today;
       const status = left ? 'غادر' : (missing.length ? 'بيانات ناقصة' : 'نشط');
       let service = null, service_months = null, service_days = null;
       const end = (left && r.left_date) ? r.left_date : today;
@@ -101,7 +102,7 @@ dash.calc('period_staff', {
         ...(Array.isArray(r.promotions) ? r.promotions.map((p) => [p && p.date, n(p && p.salary)]) : [])]
         .filter(([d, s]) => isD(d) && s != null).sort((a, b) => a[0] < b[0] ? -1 : 1);
       const lo = Math.max(t0, t(r.start));
-      const leftEnd = (r.status === 'غادر' && isD(r.left_date)) ? t(r.left_date) - DAY : Infinity;
+      const leftEnd = isD(r.left_date) ? t(r.left_date) - DAY : Infinity;
       const hi = Math.min(t1, leftEnd);
       let days = 0, total = 0;
       for (let d = lo; d <= hi; d += DAY) {
@@ -180,7 +181,7 @@ dash.calc('period_sum', {
 
   // Add / edit form
   const PATH = 'data/hr/employees';
-  const FIELDS = ['entity', 'name', 'ssn', 'start', 'salary', 'status', 'left_date', 'note'];
+  const FIELDS = ['entity', 'name', 'ssn', 'start', 'salary', 'left_date', 'note'];
   const NUMS = ['salary'];
   let editingId = null;
   const forms = () => [...document.querySelectorAll('.ssd #emp-form')];
@@ -219,7 +220,6 @@ dash.calc('period_sum', {
         const el = form.elements['f_' + f]; if (!el) return;
         let v = row ? row[f] : null;
         if (f === 'entity' && !row) v = (ent && ent !== 'الكل') ? ent : 'شركة';
-        if (f === 'status' && !v) v = 'نشط';
         el.value = v == null ? '' : String(v);
       });
       setHidden(form, '.ssd-form-title-add', !!row); setHidden(form, '.ssd-form-title-edit', !row);
@@ -435,7 +435,7 @@ dash.calc('period_sum', {
       const pill = document.createElement('span');
       pill.className = 'ssd-pill ' + (r.status === 'نشط' ? 'ok' : r.status === 'غادر' ? 'left' : 'miss');
       pill.textContent = r.status; add(pill);
-      const info = r.status === 'غادر' ? ('تاريخ الخروج: ' + (r.left_date || '—')) : r.missing ? ('ينقصه: ' + r.missing) : (r.note || '');
+      const info = r.status === 'غادر' ? ('تاريخ الخروج: ' + (r.left_date || '—')) : r.left_date ? ('يغادر بتاريخ: ' + r.left_date) : r.missing ? ('ينقصه: ' + r.missing) : (r.note || '');
       add(info, 'ssd-note');
       add(editBtn(r.id));
       return tr;
@@ -622,7 +622,7 @@ dash.calc('period_sum', {
     if (e.promo1_date && n(e.salary1) != null) ev.push([e.promo1_date, 'ترقية', n(e.salary1)]);
     if (e.promo2_date && n(e.salary2) != null) ev.push([e.promo2_date, 'ترقية', n(e.salary2)]);
     (Array.isArray(e.promotions) ? e.promotions : []).forEach((p, i) => { if (p && p.date) ev.push([p.date, 'ترقية', n(p.salary), i, p.note]); });
-    if (e.status === 'غادر') ev.push([e.left_date || '', 'خروج من التعيين', null]);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(e.left_date || ''))) ev.push([e.left_date, 'خروج من التعيين', null]);
     ev.sort((a, b) => (a[0] || '9') < (b[0] || '9') ? -1 : 1);
     if (!ev.length) { const li = document.createElement('li'); li.className = 'ssd-msg'; li.textContent = 'لا توجد تواريخ مسجلة بعد.'; el.replaceChildren(li); return; }
     el.replaceChildren(...ev.map(([d, what, sal, idx, note]) => {
