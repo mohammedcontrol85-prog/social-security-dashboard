@@ -248,3 +248,17 @@ body{margin:0;padding:16px;background:var(--color-bg);color:var(--color-fg);font
 
 /* ملف الموظف يبين بس لما تفتح موظف */
 .ssd .ssd-profile[hidden] { display: none !important; }
+
+/* توزيع الموظفين الحاليين حسب الجهة */
+.ssd .ssd-split { display: grid; gap: 8px; margin-top: 8px; }
+.ssd .ssd-split .bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--p-soft); }
+.ssd .ssd-split .bar span { display: block; height: 100%; transition: width .3s ease; }
+.ssd .ssd-split .bar .co { background: var(--p); }
+.ssd .ssd-split .bar .org { background: var(--p2); }
+.ssd .ssd-split .row { display: flex; flex-wrap: wrap; gap: 4px; }
+.ssd .ssd-split .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--color-panel) 70%, transparent); border: 1px solid var(--color-border-line); color: var(--color-fg); }
+.ssd .ssd-split .chip b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.ssd .ssd-split .chip i { width: 8px; height: 8px; border-radius: 50%; }
+.ssd .ssd-split .chip.co i { background: var(--p); }
+.ssd .ssd-split .chip.org i { background: var(--p2); }
+@media (prefers-reduced-motion: reduce) { .ssd .ssd-split .bar span { transition: none; } }

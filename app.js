@@ -672,6 +672,25 @@ dash.calc('period_sum', {
     const r = s.status === 'ok' && Array.isArray(s.data) ? s.data.find((d) => d.entity === ent) : null;
     el.textContent = r ? fmt(r[field]) : '—';
   });
+  // الموظفون الحاليون: كم بالشركة وكم بالمنظمة، مع شريط نسبة صغير
+  dash.draw('k-head-split', (el) => {
+    const s = dash.data('summary');
+    if (s.status !== 'ok' || !Array.isArray(s.data)) { el.replaceChildren(); return; }
+    const get = (e) => { const r = s.data.find((d) => d.entity === e); return r ? (r.headcount || 0) : 0; };
+    const parts = [['الشركة', get('شركة'), 'co'], ['المنظمة', get('منظمة'), 'org']];
+    const total = parts[0][1] + parts[1][1];
+    const bar = document.createElement('div'); bar.className = 'bar';
+    parts.forEach(([, n, cls]) => { const seg = document.createElement('span'); seg.className = cls; seg.style.width = (total ? (n / total) * 100 : 50) + '%'; bar.appendChild(seg); });
+    const row = document.createElement('div'); row.className = 'row';
+    parts.forEach(([label, n, cls]) => {
+      const chip = document.createElement('span'); chip.className = 'chip ' + cls;
+      const dot = document.createElement('i'); dot.setAttribute('aria-hidden', 'true');
+      const t = document.createElement('span'); t.textContent = label;
+      const b = document.createElement('b'); b.textContent = fmt(n);
+      chip.append(dot, t, b); row.appendChild(chip);
+    });
+    el.replaceChildren(bar, row);
+  });
   kpi('k-head', 'headcount'); kpi('k-pay', 'payroll'); kpi('k-avg', 'avg_salary'); kpi('k-new', 'new_this_year'); kpi('k-left', 'left'); kpi('k-miss', 'incomplete');
 
   const nameBtn = (r) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ssd-namebtn'; b.setAttribute('data-profile', r.id); b.textContent = r.name; return b; };
