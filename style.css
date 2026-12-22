@@ -245,3 +245,6 @@ body{margin:0;padding:16px;background:var(--color-bg);color:var(--color-fg);font
 .ssd .ssd-tabs button.on { background: var(--p); color: #fff; box-shadow: 0 4px 14px color-mix(in srgb, var(--p) 40%, transparent); }
 @media (max-width: 480px) { .ssd .ssd-tabs button { font-size: 16px; padding: 8px 6px; } }
 @media (prefers-reduced-motion: reduce) { .ssd .ssd-tabs button { transition: none; } }
+
+/* ملف الموظف يبين بس لما تفتح موظف */
+.ssd .ssd-profile[hidden] { display: none !important; }
