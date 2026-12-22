@@ -236,3 +236,12 @@ body{margin:0;padding:16px;background:var(--color-bg);color:var(--color-fg);font
 #ssd-gate label[hidden]{display:none}
 
 .ssd .ssd-pill.soon { color: #2f6fb3; background: color-mix(in srgb, #2f6fb3 14%, transparent); }
+
+/* تبويبات مودرن: شريط مثبت فوق، خط أوضح وأكبر */
+.ssd .ssd-tabs { position: sticky; top: 8px; z-index: 20; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: min(560px, 100%); margin-inline: auto; padding: 6px; gap: 6px; border-radius: 16px; background: color-mix(in srgb, var(--color-panel) 82%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid var(--p-line); box-shadow: 0 6px 24px rgba(20, 30, 60, .10); overflow: visible; }
+.ssd .ssd-tabs button { font-family: 'Noto Naskh Arabic', system-ui, sans-serif; font-size: 17px; font-weight: 700; line-height: 1.3; letter-spacing: 0; color: color-mix(in srgb, var(--color-fg) 78%, transparent); background: transparent; border: 0; border-radius: 12px; min-height: 46px; padding: 8px 14px; margin: 0; white-space: nowrap; transition: background-color .18s ease, color .18s ease, box-shadow .18s ease; }
+.ssd .ssd-tabs button:hover:not(.on) { background: var(--p-soft); color: var(--color-fg); }
+.ssd .ssd-tabs button:focus-visible { outline: 3px solid color-mix(in srgb, var(--p) 55%, transparent); outline-offset: 2px; }
+.ssd .ssd-tabs button.on { background: var(--p); color: #fff; box-shadow: 0 4px 14px color-mix(in srgb, var(--p) 40%, transparent); }
+@media (max-width: 480px) { .ssd .ssd-tabs button { font-size: 16px; padding: 8px 6px; } }
+@media (prefers-reduced-motion: reduce) { .ssd .ssd-tabs button { transition: none; } }
