@@ -32,7 +32,9 @@ dash.calc('staff', {
       if (salary == null) missing.push('الراتب');
       // الحالة تنحسب من تاريخ الخروج: من يوم الخروج يصير «غادر»، وقبله «نشط»
       const left = /^\d{4}-\d{2}-\d{2}$/.test(String(r.left_date || '')) && r.left_date <= today;
-      const status = left ? 'غادر' : (missing.length ? 'بيانات ناقصة' : 'نشط');
+      // إذا تاريخ الاحتساب بعده ما وصل: «سيتم الاحتساب قريباً» (ما يدخل بالعدد ولا بالرواتب الحالية لحد يومه)
+      const soon = !left && /^\d{4}-\d{2}-\d{2}$/.test(String(r.start || '')) && r.start > today;
+      const status = left ? 'غادر' : soon ? 'سيتم الاحتساب قريباً' : (missing.length ? 'بيانات ناقصة' : 'نشط');
       let service = null, service_months = null, service_days = null;
       const end = (left && r.left_date) ? r.left_date : today;
       if (r.start && r.start <= end) {
@@ -64,7 +66,7 @@ dash.calc('summary', {
   fn: (staff) => {
     const year = String(new Date().getFullYear());
     const agg = (rs, entity) => {
-      const current = rs.filter((r) => r.status !== 'غادر');
+      const current = rs.filter((r) => r.status !== 'غادر' && r.status !== 'سيتم الاحتساب قريباً');
       const paid = current.filter((r) => r.current_salary != null);
       const payroll = paid.reduce((s, r) => s + r.current_salary, 0);
       return {
@@ -392,7 +394,7 @@ dash.calc('period_sum', {
   // KPI cards open a list
   const detailKind = {};
   const DETAIL_FILTERS = {
-    current: (r) => r.status !== 'غادر',
+    current: (r) => r.status !== 'غادر' && r.status !== 'سيتم الاحتساب قريباً',
     new: (r) => r.start && r.start.slice(0, 4) === String(new Date().getFullYear()),
     left: (r) => r.status === 'غادر',
     missing: (r) => r.status === 'بيانات ناقصة'
@@ -433,9 +435,9 @@ dash.calc('period_sum', {
       const add = (v, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; if (v instanceof Node) td.appendChild(v); else td.textContent = v; tr.appendChild(td); };
       add(nameBtn(r)); add(r.entity); add(r.start || '—'); add(fmt(r.current_salary)); add(r.service || '—');
       const pill = document.createElement('span');
-      pill.className = 'ssd-pill ' + (r.status === 'نشط' ? 'ok' : r.status === 'غادر' ? 'left' : 'miss');
+      pill.className = 'ssd-pill ' + (r.status === 'نشط' ? 'ok' : r.status === 'غادر' ? 'left' : r.status === 'سيتم الاحتساب قريباً' ? 'soon' : 'miss');
       pill.textContent = r.status; add(pill);
-      const info = r.status === 'غادر' ? ('تاريخ الخروج: ' + (r.left_date || '—')) : r.left_date ? ('يغادر بتاريخ: ' + r.left_date) : r.missing ? ('ينقصه: ' + r.missing) : (r.note || '');
+      const info = r.status === 'غادر' ? ('تاريخ الخروج: ' + (r.left_date || '—')) : r.status === 'سيتم الاحتساب قريباً' ? ('يبدأ الاحتساب: ' + r.start) : r.left_date ? ('يغادر بتاريخ: ' + r.left_date) : r.missing ? ('ينقصه: ' + r.missing) : (r.note || '');
       add(info, 'ssd-note');
       add(editBtn(r.id));
       return tr;
@@ -595,7 +597,7 @@ dash.calc('period_sum', {
     const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = r.name;
     const sub = document.createElement('div'); sub.className = 'sub';
     const ent = document.createElement('span'); ent.textContent = r.entity || '—';
-    const pill = document.createElement('span'); pill.className = 'ssd-pill ' + (r.status === 'نشط' ? 'ok' : r.status === 'غادر' ? 'left' : 'miss'); pill.textContent = r.status;
+    const pill = document.createElement('span'); pill.className = 'ssd-pill ' + (r.status === 'نشط' ? 'ok' : r.status === 'غادر' ? 'left' : r.status === 'سيتم الاحتساب قريباً' ? 'soon' : 'miss'); pill.textContent = r.status;
     sub.append(ent, pill); el.replaceChildren(nm, sub);
   });
 
@@ -702,7 +704,7 @@ dash.calc('period_sum', {
     if (s.status === 'loading') { tbody.replaceChildren(); return; }
     tbody.classList.remove('dash-skeleton');
     if (s.status !== 'ok' || !Array.isArray(s.data)) { failRow(tbody, 9, s.status === 'error' ? 'تعذّر تحميل البيانات.' : '—'); return; }
-    const order = {'نشط': 0, 'بيانات ناقصة': 1, 'غادر': 2};
+    const order = {'نشط': 0, 'بيانات ناقصة': 1, 'سيتم الاحتساب قريباً': 2, 'غادر': 3};
     const rows = s.data.filter(inEnt(entOf(tbody))).sort((a, b) => (b.start || '').localeCompare(a.start || '') || a.name.localeCompare(b.name, 'ar'));
     if (!rows.length) { failRow(tbody, 9, 'لا يوجد موظفون بعد. اضغطي «إضافة موظف» لإضافة أول موظف.'); return; }
     tbody.replaceChildren(...rows.map((r) => {
@@ -712,7 +714,7 @@ dash.calc('period_sum', {
       add(r.raise ? '+' + fmt(r.raise) : (r.raise === 0 ? '0' : '—'));
       add(r.service || '—');
       const pill = document.createElement('span');
-      pill.className = 'ssd-pill ' + (r.status === 'نشط' ? 'ok' : r.status === 'غادر' ? 'left' : 'miss');
+      pill.className = 'ssd-pill ' + (r.status === 'نشط' ? 'ok' : r.status === 'غادر' ? 'left' : r.status === 'سيتم الاحتساب قريباً' ? 'soon' : 'miss');
       pill.textContent = r.status; add(pill);
       add(r.note || '', 'ssd-note');
       add(editBtn(r.id));
@@ -745,7 +747,7 @@ function buildSheets(emps,staff){const byId={};staff.forEach(s=>byId[s.id]=s);
  const pad=(rows,w,n)=>{while(rows.length<n)rows.push(Array(w).fill(''));return rows};
  const tab=ent=>pad([HEAD,...emps.filter(e=>e.entity===ent).sort((a,b)=>String(a.id).localeCompare(String(b.id))).map(e=>{const s=byId[e.id]||{};
   return[e.name||'',e.ssn||'',e.start||'',e.salary??'',s.current_salary??'',(e.promotions||[]).map(p=>p.date+': '+p.salary).join(' | '),s.status||'',e.left_date||'',e.note||'']})],9,100);
- const sum=['شركة','منظمة'].map(n=>{const r=staff.filter(s=>s.entity===n&&s.status!=='غادر');return[n,r.length,r.reduce((t,s)=>t+(s.current_salary||0),0)]});
+ const sum=['شركة','منظمة'].map(n=>{const r=staff.filter(s=>s.entity===n&&s.status!=='غادر'&&s.status!=='سيتم الاحتساب قريباً');return[n,r.length,r.reduce((t,s)=>t+(s.current_salary||0),0)]});
  return{'الشركة':tab('شركة'),'المنظمة':tab('منظمة'),'الملخص':[['الجهة','الموظفون الحاليون','إجمالي الرواتب الشهرية'],...sum]}}
 (async()=>{
 const bar=document.getElementById('sync-msg'),btn=document.getElementById('sync-now');
