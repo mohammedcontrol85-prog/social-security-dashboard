@@ -1,4 +1,4 @@
-// إدارة الموظفين: سجل واحد لكل موظف يطلع بتبويبات الضمان والرواتب والترقيات، واللي غادر ينتقل لتبويبة المغادرون.
+// إدارة الموظفين: سجل واحد لكل موظف يطلع بتبويبات الضمان والرواتب والترقيات، واللي غادر ينتقل للمغادرون داخل الضمان.
 // حقول الموظف:
 //   الضمان:  entity (فارغة = ما مسجل بالضمان)، ssn، start، salary، promotions[{date, salary, note}]
 //   الرواتب: payroll ('نعم')، hire_date، pay_salary، raises[{date, from_salary, salary, note}]
@@ -153,10 +153,12 @@ window.hr = (() => {
 
   function render() {
     const T = TABS[tab]; $('hr').dataset.tab = tab;
-    document.querySelectorAll('[data-go]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.go === tab)));
+    document.querySelectorAll('[data-go]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.go === tab || (tab === 'left' && !b.closest('#sub') && b.dataset.go === 'social'))));
+    $('sub').hidden = tab !== 'social' && tab !== 'left';
     $('social-extra').hidden = tab !== 'social'; $('add-btn').hidden = tab === 'left';
     $('big-label').textContent = T.big.label;
     if (!store.employees) return;
+    $('left-n').textContent = fmt(staff().filter((v) => v.left).length);
     const rows = T.rows(staff()), pick = (k) => rows.filter(T.filters[k][1]);
     $('big-num').textContent = T.big.value(pick(T.big.key));
     const active = filter || 'all';
@@ -363,7 +365,7 @@ window.hr = (() => {
     if (!isD(left_date) || !$('l_date').validity.valid) return say('leave-msg', 'اكتب تاريخ الخروج.', 'err');
     say('leave-msg', 'جاري الحفظ…');
     try { await save(leaving, { left_date, note: $('l_note').value.trim() || null }); } catch (e) { return say('leave-msg', why(e), 'err'); }
-    $('leave-dlg').close(); openProfile(leaving); notice = left_date <= today() ? '✓ انتقل لتبويبة المغادرون.' : `✓ انحفظ. ينتقل للمغادرين يوم ${show(left_date)}.`; renderProfile();
+    $('leave-dlg').close(); openProfile(leaving); notice = left_date <= today() ? '✓ انتقل للمغادرون، تلگاه بتبويبة الضمان.' : `✓ انحفظ. ينتقل للمغادرين يوم ${show(left_date)}.`; renderProfile();
   }
 
   // ---------- الأحداث ----------
