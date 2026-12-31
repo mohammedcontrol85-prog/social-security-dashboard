@@ -2,9 +2,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>إدارة الموظفين</title>
 <meta name="claude:search" content="Arabic right-to-left staff management app with three coloured tabs: social security (with a leavers view), salaries and promotions. Add employees, upload their documents, record promotions and see who is due one.">
-<link rel="stylesheet" href="style.css?v=13">
-<script src="config.js?v=13"></script>
-<script src="store.js?v=13"></script>
+<link rel="stylesheet" href="style.css?v=14">
+<script src="config.js?v=14"></script>
+<script src="store.js?v=14"></script>
 
 <!--BODY-->
 <div class="hr" id="hr" dir="rtl" lang="ar" data-tab="social">
@@ -37,12 +37,17 @@
       <details class="box" id="compare">
         <summary>مقارنة الشركة والمنظمة</summary>
         <div class="scroll"><table>
-          <thead><tr><th>الجهة</th><th>الحاليين</th><th>مجموع رواتب الضمان</th><th>المتوسط</th><th>جدد هالسنة</th><th>غادروا</th><th>ناقصة</th></tr></thead>
+          <thead><tr><th>الجهة</th><th>الحاليين</th><th>مجموع رواتب الضمان الشهرية</th><th>جدد هالسنة</th><th>غادروا</th></tr></thead>
           <tbody id="compare-rows"></tbody>
         </table></div>
       </details>
       <details class="box" id="period">
         <summary>مجموع رواتب الضمان لفترة</summary>
+        <div class="chips" role="group" aria-label="الجهة">
+          <button type="button" data-ent="">كلاهما</button>
+          <button type="button" data-ent="شركة">شركة</button>
+          <button type="button" data-ent="منظمة">منظمة</button>
+        </div>
         <div class="chips" id="presets">
           <button type="button" data-preset="this-month">هذا الشهر</button>
           <button type="button" data-preset="last-month">الشهر الماضي</button>
@@ -172,5 +177,5 @@
 </div>
 <!--/BODY-->
 
-<script src="app.js?v=13"></script>
-<script src="sync.js?v=13"></script>
+<script src="app.js?v=14"></script>
+<script src="sync.js?v=14"></script>

@@ -179,7 +179,7 @@ window.hr = (() => {
   }
 
   // ---------- المقارنة ورواتب الفترة (الضمان) ----------
-  const period = {};
+  const period = { ent: '' }; // ent فارغة = كلاهما
   function periodRows(from, to) {
     if (!isD(from) || !isD(to)) return [];
     if (from > to) [from, to] = [to, from];
@@ -202,13 +202,14 @@ window.hr = (() => {
   function renderExtra(rows) {
     const year = today().slice(0, 4);
     $('compare-rows').replaceChildren(...['شركة', 'منظمة', 'المجموع'].map((n) => {
-      const rs = n === 'المجموع' ? rows : rows.filter((v) => v.entity === n), cur = rs.filter((v) => v.current), paid = cur.filter((v) => v.current_salary != null), sum = paid.reduce((t, v) => t + v.current_salary, 0);
-      return tr([n, fmt(cur.length), fmt(sum), paid.length ? fmt(Math.round(sum / paid.length)) : '—', fmt(rs.filter((v) => String(v.start || '').slice(0, 4) === year).length), fmt(rs.filter((v) => v.left).length), fmt(cur.filter((v) => v.missing).length)]);
+      const rs = n === 'المجموع' ? rows : rows.filter((v) => v.entity === n), cur = rs.filter((v) => v.current), sum = cur.reduce((t, v) => t + (v.current_salary || 0), 0);
+      return tr([n, fmt(cur.length), fmt(sum), fmt(rs.filter((v) => String(v.start || '').slice(0, 4) === year).length), fmt(rs.filter((v) => v.left).length)]);
     }));
-    const list = periodRows(period.from, period.to), sum = (n) => fmt(list.filter((r) => !n || r.entity === n).reduce((t, r) => t + r.total, 0));
-    $('p-sums').replaceChildren(...info([['المجموع (دينار)', sum()], ['الشركة', sum('شركة')], ['المنظمة', sum('منظمة')]]).children);
+    const list = periodRows(period.from, period.to).filter((r) => !period.ent || r.entity === period.ent), sum = (n) => fmt(list.filter((r) => !n || r.entity === n).reduce((t, r) => t + r.total, 0));
+    $('p-sums').replaceChildren(...info(period.ent ? [[`مجموع ال${period.ent} (دينار)`, sum()]] : [['المجموع (دينار)', sum()], ['الشركة', sum('شركة')], ['المنظمة', sum('منظمة')]]).children);
     $('p-rows').replaceChildren(...(list.length ? list.map((r) => tr([r.name, r.entity, fmt(r.days), fmt(r.total)])) : [tr(['ماكو رواتب بهاي الفترة.', '', '', ''])]));
     for (const k of ['from', 'to']) if (document.activeElement !== $('p-' + k)) $('p-' + k).value = period[k];
+    document.querySelectorAll('[data-ent]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ent === period.ent)));
     document.querySelectorAll('[data-preset]').forEach((b) => { const [f, t] = preset(b.dataset.preset); b.setAttribute('aria-pressed', String(f === period.from && t === period.to)); });
   }
   function preset(k) {
@@ -385,6 +386,7 @@ window.hr = (() => {
       else if (d.raise) openRaise(d.raise, 'raises');
       else if ('close' in d) b.closest('dialog').close();
       else if (d.preset) { [period.from, period.to] = preset(d.preset); render(); }
+      else if ('ent' in d) { period.ent = d.ent; render(); }
       else if (d.unqueue) { queue.splice(+d.unqueue, 1); drawQueue(); }
       else if (b.id === 'q_add') { say('emp-msg', ''); if (takeFile('emp-msg') === false) say('emp-msg', 'اختار الملف أول.', 'err'); }
       else if (b.id === 'emp-del') {
