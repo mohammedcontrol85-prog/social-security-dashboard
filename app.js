@@ -1,4 +1,4 @@
-// إدارة الموظفين: سجل واحد لكل موظف يطلع بثلاث تبويبات (الضمان، الرواتب، الترقيات).
+// إدارة الموظفين: سجل واحد لكل موظف يطلع بتبويبات الضمان والرواتب والترقيات، واللي غادر ينتقل لتبويبة المغادرون.
 // حقول الموظف:
 //   الضمان:  entity (فارغة = ما مسجل بالضمان)، ssn، start، salary، promotions[{date, salary, note}]
 //   الرواتب: payroll ('نعم')، hire_date، pay_salary، raises[{date, from_salary, salary, note}]
@@ -90,31 +90,31 @@ window.hr = (() => {
   const order = { [ACTIVE]: 0, [MISS]: 1, [SOON]: 2, [LEFT]: 3 };
   const TABS = {
     social: {
-      rows: (s) => s.filter((v) => v.reg).sort((a, b) => order[a.status] - order[b.status] || byName(a, b)),
+      rows: (s) => s.filter((v) => v.reg && !v.left).sort((a, b) => order[a.status] - order[b.status] || byName(a, b)),
       big: { key: 'current', label: 'الموظفين الحاليين', value: (r) => fmt(r.length) },
-      stats: ['co', 'org', 'soon'], chips: ['all', 'missing', 'left'],
+      stats: ['co', 'org', 'soon'], chips: ['all', 'missing'],
       filters: {
         all: ['الكل', () => true], current: ['الموظفين الحاليين', (v) => v.current],
         co: ['شركة', (v) => v.current && v.entity === 'شركة'], org: ['منظمة', (v) => v.current && v.entity === 'منظمة'],
-        soon: ['قريباً', (v) => v.status === SOON], missing: ['ناقص بيانات', (v) => !v.left && !!v.missing], left: ['غادروا', (v) => v.left],
+        soon: ['قريباً', (v) => v.status === SOON], missing: ['ناقص بيانات', (v) => !!v.missing],
       },
       card: (v) => ({
         cls: statusCls[v.status], amount: fmt(v.current_salary), pill: pill(statusTxt(v.status), statusCls[v.status]),
-        sub: `${v.entity}، ` + (v.left ? `خرج ${show(v.left_date)}` : v.left_date ? `يخرج ${show(v.left_date)}` : v.start ? `من ${show(v.start)}` : 'بلا تاريخ'),
-        extra: !v.left && v.missing ? `ينقصه: ${v.missing}` : null,
+        sub: `${v.entity}، ` + (v.left_date ? `يخرج ${show(v.left_date)}` : v.start ? `من ${show(v.start)}` : 'بلا تاريخ'),
+        extra: v.missing ? `ينقصه: ${v.missing}` : null,
       }),
     },
     salaries: {
-      rows: (s) => s.filter((v) => v.pay || (v.reg && !v.left)).sort((a, b) => (b.actual ?? -1) - (a.actual ?? -1) || byName(a, b)),
+      rows: (s) => s.filter((v) => !v.left && (v.pay || v.reg)).sort((a, b) => (b.actual ?? -1) - (a.actual ?? -1) || byName(a, b)),
       big: { key: 'all', label: 'مجموع الرواتب الشهري', value: (r) => fmt(r.filter((v) => !v.waiting).reduce((t, v) => t + (v.actual || 0), 0)) + ' د.ع' },
-      stats: ['all', 'missing'], chips: ['waiting', 'left', 'only'], hideEmpty: true,
+      stats: ['all', 'missing'], chips: ['waiting', 'only'], hideEmpty: true,
       filters: {
-        all: ['موظف', (v) => v.pay && !v.left], missing: ['ناقص راتب', (v) => v.pay && !v.left && v.actual == null],
-        waiting: ['بعدهم ما بدوا', (v) => v.pay && !v.left && v.waiting], left: ['غادروا', (v) => v.pay && v.left], only: ['بالضمان بس، بلا راتب فعلي', (v) => !v.pay],
+        all: ['موظف', (v) => v.pay], missing: ['ناقص راتب', (v) => v.pay && v.actual == null],
+        waiting: ['بعدهم ما بدوا', (v) => v.pay && v.waiting], only: ['بالضمان بس، بلا راتب فعلي', (v) => !v.pay],
       },
       card: (v) => v.pay ? {
-        cls: v.left ? '' : v.actual == null ? 'warn' : 'ok', amount: v.actual == null ? '؟' : fmt(v.actual),
-        sub: v.left ? `خرج ${show(v.left_date)}` : v.waiting ? `يبدأ ${show(v.hire_date)}` : v.hire_date ? `تعيين ${show(v.hire_date)}` : 'بلا تاريخ تعيين',
+        cls: v.actual == null ? 'warn' : 'ok', amount: v.actual == null ? '؟' : fmt(v.actual),
+        sub: v.waiting ? `يبدأ ${show(v.hire_date)}` : v.hire_date ? `تعيين ${show(v.hire_date)}` : 'بلا تاريخ تعيين',
         pill: v.actual == null ? pill('ناقص راتب', 'warn') : pill(v.worked ? v.worked.replace(/ \d+ يوم$/, '') : 'بلا مدة'),
       } : { cls: '', amount: '—', sub: 'بالضمان بس', pill: pill('بلا راتب فعلي') },
     },
@@ -134,31 +134,45 @@ window.hr = (() => {
         bar: v.due && !v.next, raise: v.is_due,
       }),
     },
+    // اللي وصل تاريخ خروجه: تبقى تفاصيله هنا وما ينحسب بباقي التبويبات
+    left: {
+      rows: (s) => s.filter((v) => v.left || isD(v.left_date)).sort((a, b) => b.left_date.localeCompare(a.left_date) || byName(a, b)),
+      big: { key: 'all', label: 'الموظفين المغادرين', value: (r) => fmt(r.length) },
+      stats: ['co', 'org'], chips: ['none', 'coming'],
+      filters: {
+        all: ['المغادرون', (v) => v.left], co: ['شركة', (v) => v.left && v.entity === 'شركة'], org: ['منظمة', (v) => v.left && v.entity === 'منظمة'],
+        none: ['بدون ضمان', (v) => v.left && !v.reg], coming: ['راح يغادرون', (v) => !v.left],
+      },
+      card: (v) => ({
+        cls: v.left ? '' : 'info', amount: show(v.left_date), pill: v.left ? pill(LEFT) : pill('بعده يشتغل', 'info'),
+        sub: [v.entity, (v.worked || v.service || '').replace(/ \d+ يوم$/, '')].filter(Boolean).join('، ') || 'بلا مدة',
+      }),
+    },
   };
   const barOf = (v) => { const i = el('i'); i.style.width = (v.progress * 100).toFixed(1) + '%'; return el('div', { className: 'bar' + (v.is_due ? ' full' : ''), role: 'img', 'aria-label': `${Math.round(v.progress * 100)}% من مدة الترقية` }, i); };
 
   function render() {
     const T = TABS[tab]; $('hr').dataset.tab = tab;
     document.querySelectorAll('[data-go]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.go === tab)));
-    $('social-extra').hidden = tab !== 'social';
+    $('social-extra').hidden = tab !== 'social'; $('add-btn').hidden = tab === 'left';
     $('big-label').textContent = T.big.label;
     if (!store.employees) return;
     const rows = T.rows(staff()), pick = (k) => rows.filter(T.filters[k][1]);
     $('big-num').textContent = T.big.value(pick(T.big.key));
-    const def = tab === 'salaries' ? 'all' : null, active = filter || def || 'all';
+    const active = filter || 'all';
     const stat = (k) => { const b = el('button', { type: 'button' }, el('b', {}, fmt(pick(k).length)), el('span', {}, T.filters[k][0])); b.dataset.filter = k; b.setAttribute('aria-pressed', String(filter === k)); return b; };
     const chip = (k) => { const n = pick(k).length; if (k !== 'all' && !n && filter !== k) return null; const b = el('button', { type: 'button' }, T.filters[k][0], el('b', {}, fmt(n))); b.dataset.filter = k; b.setAttribute('aria-pressed', String(active === k)); return b; };
     $('stats').replaceChildren(...T.stats.map(stat));
     $('chips').replaceChildren(...T.chips.map(chip).filter(Boolean));
     const list = pick(active);
-    $('list-title').textContent = active === 'all' ? 'كل الموظفين' : `${T.filters[active][0]} (${list.length})`;
+    $('list-title').textContent = active === 'all' && tab !== 'left' ? 'كل الموظفين' : `${T.filters[active][0]} (${list.length})`;
     $('cards').replaceChildren(...(list.length ? list.map((v) => {
       const c = T.card(v), name = el('button', { type: 'button', className: 'name' }, v.name); name.dataset.open = v.id;
       const card = el('article', { className: 'card ' + c.cls }, face(v), el('div', {}, name, el('div', { className: 'sub' }, c.sub), c.extra && el('div', { className: 'sub' }, c.extra)), el('div', { className: 'end' }, el('b', {}, c.amount), c.pill));
       if (tab === 'promotions') { const f = el('div', { className: 'foot' }, el('span', { className: 'sub' }, countTxt(v.count)), c.bar && barOf(v)); if (c.raise) { const b = el('button', { type: 'button', className: 'btn main' }, '+ تسجيل ترقية'); b.dataset.raise = v.id; f.append(b); } card.append(f); }
       return card;
     }) : [el('p', { className: 'empty' }, 'ماكو أحد هنا.')]));
-    if (tab === 'social') renderExtra(rows);
+    if (tab === 'social') renderExtra(staff().filter((v) => v.reg));
     if (profileId) renderProfile();
   }
 
@@ -215,8 +229,9 @@ window.hr = (() => {
     if (notice) out.push(el('p', { className: 'msg good', role: 'status' }, notice));
     if (v.note || v.left_date) out.push(info([v.left_date && ['تاريخ الخروج', show(v.left_date)], v.note && ['ملاحظة', v.note]]));
 
-    // كل تبويبة تعرض تفاصيلها بس: الضمان لحاله، والراتب الفعلي لحاله
-    if (tab !== 'social') if (v.pay) {
+    // كل تبويبة تعرض تفاصيلها بس: الضمان لحاله، والراتب الفعلي لحاله. والمغادرون تعرض كل المسجل
+    const gone = tab === 'left';
+    if (gone ? v.pay : tab !== 'social') if (v.pay) {
       const hist = v.raises.map((r, i) => [r.date, logRow('raises', i, r.date, ['ترقية: ', ...change(r.from_salary, r.salary)], r.note)]).reverse().sort(newest).map((x) => x[1]);
       if (v.hire_date) hist.push(plain(v.hire_date, 'التعيين' + (num(e.pay_salary) != null ? ': ' + fmt(e.pay_salary) : '')));
       out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الراتب والترقيات'), act('raise', '+ تسجيل ترقية', 'main')),
@@ -226,7 +241,7 @@ window.hr = (() => {
         el('ul', { className: 'log' }, hist.length ? hist : el('li', {}, 'بعد ماكو ترقيات مسجلة.'))));
     } else out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الراتب والترقيات'), act('edit-pay', '+ راتبه الفعلي')), el('p', { className: 'empty' }, 'ما عنده راتب فعلي مسجل، فما يطلع بالرواتب والترقيات.')));
 
-    if (tab === 'social') if (v.reg) {
+    if (gone ? v.reg : tab === 'social') if (v.reg) {
       const hist = (e.promotions || []).map((p, i) => [String(p.date || ''), logRow('promotions', i, p.date, 'راتب الضمان: ' + fmt(num(p.salary)), p.note)]).reverse().sort(newest).map((x) => x[1]);
       if (v.start) hist.push(plain(v.start, 'بداية الاحتساب' + (v.salary_start != null ? ': ' + fmt(v.salary_start) : '')));
       out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الضمان'), act('ssd-raise', '+ تغيير راتب الضمان')),
@@ -244,6 +259,7 @@ window.hr = (() => {
         return el('div', { className: 'doc' }, url ? el('a', { className: 'thumb', href: url, target: '_blank', rel: 'noopener', 'aria-label': 'فتح ' + (d.kind || 'المستمسك') }, inner) : el('div', { className: 'thumb' }, inner),
           el('p', {}, d.kind || 'مستمسك', el('br'), el('small', {}, [d.title, show(String(d.uploaded_at || '').slice(0, 10))].filter(Boolean).join('، '))), del);
       })) : el('p', { className: 'empty' }, 'بعد ماكو مستمسكات.')));
+    out.push(el('section', { className: 'sec acts' }, v.left_date ? act('back', asked === 'back' ? 'تأكيد: يرجع ويه الموظفين' : v.left ? 'رجّعه للموظفين' : 'إلغاء المغادرة') : act('leave', 'تسجيل مغادرة', 'bad')));
     $('profile-body').replaceChildren(...out);
   }
   function openProfile(id) { profileId = id; asked = null; notice = ''; renderProfile(); if (!$('profile').open) $('profile').showModal(); $('profile').scrollTop = 0; }
@@ -277,7 +293,7 @@ window.hr = (() => {
     $('left-field').hidden = !e; $('emp-del').hidden = !e; $('emp-del').textContent = 'حذف الموظف';
     // بالتعديل: نخفي قسم التبويبة الثانية إذا الموظف مسجل بيها أصلاً
     const both = e && $('f_reg').checked && $('f_payroll').checked && !tick;
-    $('f_reg').closest('fieldset').hidden = both && tab !== 'social'; $('f_payroll').closest('fieldset').hidden = both && tab === 'social';
+    $('f_reg').closest('fieldset').hidden = both && (tab === 'salaries' || tab === 'promotions'); $('f_payroll').closest('fieldset').hidden = both && tab === 'social';
     toggles(); $('emp-dlg').showModal(); $('emp-dlg').scrollTop = 0;
   }
   const takeFile = (msg) => {
@@ -336,6 +352,20 @@ window.hr = (() => {
     await saveRaise([...without(), item], '✓ انحفظت.');
   }
 
+  // ---------- تسجيل المغادرة ----------
+  let leaving = null;
+  function openLeave(id) {
+    const e = emp(id); if (!e) return; leaving = id; $('leave-form').reset(); say('leave-msg', '');
+    $('leave-title').textContent = `تسجيل مغادرة: ${e.name}`; $('l_date').value = today(); $('l_note').value = e.note || ''; $('leave-dlg').showModal();
+  }
+  async function submitLeave() {
+    const left_date = $('l_date').value;
+    if (!isD(left_date) || !$('l_date').validity.valid) return say('leave-msg', 'اكتب تاريخ الخروج.', 'err');
+    say('leave-msg', 'جاري الحفظ…');
+    try { await save(leaving, { left_date, note: $('l_note').value.trim() || null }); } catch (e) { return say('leave-msg', why(e), 'err'); }
+    $('leave-dlg').close(); openProfile(leaving); notice = left_date <= today() ? '✓ انتقل لتبويبة المغادرون.' : `✓ انحفظ. ينتقل للمغادرين يوم ${show(left_date)}.`; renderProfile();
+  }
+
   // ---------- الأحداث ----------
   const setTab = (t, link) => { if (!TABS[t]) return; if (t !== tab) filter = null; tab = t; render(); if (link) try { history.replaceState(null, '', '#' + t); } catch (e) {} };
   function wire() {
@@ -367,6 +397,12 @@ window.hr = (() => {
       else if (d.act === 'raise') openRaise(profileId, 'raises');
       else if (d.act === 'ssd-raise') openRaise(profileId, 'promotions');
       else if (d.act === 'log') openRaise(profileId, d.kind, +d.val);
+      else if (d.act === 'leave') openLeave(profileId);
+      else if (d.act === 'back') {
+        if (asked !== 'back') { asked = 'back'; renderProfile(); return; }
+        b.disabled = true; try { await save(profileId, { left_date: null }); notice = '✓ رجع ويه الموظفين الحاليين.'; } catch (e) { notice = why(e); }
+        asked = null; if (profileId) renderProfile();
+      }
       else if (d.act === 'upload') { $('up-form').reset(); say('up-msg', ''); $('up-dlg').showModal(); }
       else if (d.act === 'doc-del') {
         if (asked !== d.val) { asked = d.val; renderProfile(); return; }
@@ -379,7 +415,7 @@ window.hr = (() => {
     $('f_reg').onchange = $('f_payroll').onchange = toggles;
     for (const k of ['from', 'to']) $('p-' + k).onchange = (ev) => { if (isD(ev.target.value) && ev.target.validity.valid) { period[k] = ev.target.value; render(); } };
     const onSubmit = (id, fn) => $(id).addEventListener('submit', (ev) => { ev.preventDefault(); locked(ev.target, fn); });
-    onSubmit('emp-form', submitEmp); onSubmit('raise-form', submitRaise);
+    onSubmit('emp-form', submitEmp); onSubmit('raise-form', submitRaise); onSubmit('leave-form', submitLeave);
     onSubmit('up-form', async () => {
       const file = $('u_file').files[0], id = profileId, kind = $('u_kind').value;
       if (!file || file.size > MAX) return say('up-msg', 'اختار صورة أو PDF أقل من 20 ميغابايت.', 'err');
