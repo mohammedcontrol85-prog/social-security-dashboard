@@ -1,10 +1,10 @@
 <!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>إدارة الموظفين</title>
-<meta name="claude:search" content="Arabic right-to-left staff management app with four coloured tabs: social security, salaries, promotions and leavers. Add employees, upload their documents, record promotions and see who is due one.">
-<link rel="stylesheet" href="style.css?v=12">
-<script src="config.js?v=12"></script>
-<script src="store.js?v=12"></script>
+<meta name="claude:search" content="Arabic right-to-left staff management app with three coloured tabs: social security (with a leavers view), salaries and promotions. Add employees, upload their documents, record promotions and see who is due one.">
+<link rel="stylesheet" href="style.css?v=13">
+<script src="config.js?v=13"></script>
+<script src="store.js?v=13"></script>
 
 <!--BODY-->
 <div class="hr" id="hr" dir="rtl" lang="ar" data-tab="social">
@@ -19,7 +19,10 @@
         <button type="button" role="tab" data-go="social">الضمان</button>
         <button type="button" role="tab" data-go="salaries">الرواتب</button>
         <button type="button" role="tab" data-go="promotions">الترقيات</button>
-        <button type="button" role="tab" data-go="left">المغادرون</button>
+      </nav>
+      <nav class="tabs sub" id="sub" role="tablist" aria-label="موظفين الضمان">
+        <button type="button" role="tab" data-go="social">الحاليون</button>
+        <button type="button" role="tab" data-go="left">المغادرون <b id="left-n"></b></button>
       </nav>
     </div>
   </header>
@@ -73,7 +76,7 @@
         <summary>كيف تُحسب الأرقام</summary>
         <p><b>الترقيات:</b> كل سنتين من آخر ترقية مسجلة، وإذا ماكو ترقية فمن تاريخ التعيين. من يوصل اليوم يصير «مستحقة».</p>
         <p><b>الرواتب:</b> الراتب الفعلي هو آخر ترقية حلّ تاريخها، وهو منفصل عن راتب الضمان. المجموع ما يحسب اللي غادر ولا اللي بعده ما بدا.</p>
-        <p><b>المغادرون:</b> من يوصل تاريخ الخروج ينتقل الموظف وحده لتبويبتهم، وتبقى تفاصيله ومستمسكاته، وما ينحسب بالأعداد والرواتب الشهرية والترقيات.</p>
+        <p><b>المغادرون:</b> من يوصل تاريخ الخروج ينتقل الموظف وحده إلهم داخل تبويبة الضمان، وتبقى تفاصيله ومستمسكاته، وما ينحسب بالأعداد والرواتب الشهرية والترقيات.</p>
         <p><b>الضمان:</b> الحالة تنحسب وحدها بتوقيت بغداد: «غادر» من يوم الخروج، و«قريباً» إذا تاريخ الاحتساب بعده ما وصل، و«ناقص» إذا ماكو رقم ضمان أو تاريخ أو راتب. رواتب الفترة تنحسب باليوم: راتب الشهر على عدد أيامه.</p>
       </details>
     </footer>
@@ -148,7 +151,7 @@
         <label class="wide">تاريخ الخروج<input type="date" id="l_date" min="2000-01-01" max="2100-12-31"></label>
         <label class="wide">ملاحظة (اختياري)<input id="l_note" maxlength="300"></label>
       </div>
-      <p>تبقى كل تفاصيله ومستمسكاته بتبويبة المغادرون، وما ينحسب ويه الموظفين.</p>
+      <p>تبقى كل تفاصيله ومستمسكاته بالمغادرون داخل الضمان، وما ينحسب ويه الموظفين.</p>
       <p class="msg" id="leave-msg" role="status"></p>
       <div class="acts"><button type="submit" class="btn main">حفظ</button><button type="button" class="btn" data-close>إلغاء</button></div>
     </form>
@@ -169,5 +172,5 @@
 </div>
 <!--/BODY-->
 
-<script src="app.js?v=12"></script>
-<script src="sync.js?v=12"></script>
+<script src="app.js?v=13"></script>
+<script src="sync.js?v=13"></script>
