@@ -1,6 +1,6 @@
 /**
- * الضمان الاجتماعي — واجهة بيانات فوق Google Sheet + ملفات المستمسكات بالدرايف.
- * التبويبات: employees و promotions و docs و folders (الصف الأول عناوين الأعمدة).
+ * إدارة الموظفين (الضمان، الرواتب، الترقيات) — واجهة بيانات فوق Google Sheet + ملفات المستمسكات بالدرايف.
+ * التبويبات: employees و promotions (راتب الضمان) و raises (الترقيات الفعلية) و docs و folders (الصف الأول عناوين الأعمدة).
  * الرمز السري يتخزن في Script Properties باسم KEY.
  */
 // «الضمان الاجتماعي - بيانات الموقع»
@@ -12,13 +12,18 @@ const UPLOADS_NAME = 'مرفقات الموقع';
 const REPORT_SHEET_ID = '1MX1QOYGzLbMUx-fwELC1dwUajpBNrKhTJrrcQbpAsX0';
 const REPORT_TABS = ['الشركة', 'المنظمة', 'الملخص'];
 
+// نسخة السكربت: الموقع يتأكد منها قبل ما يحفظ الرواتب
+const VERSION = 2;
 const COLS = {
-  employees: ['id', 'name', 'entity', 'status', 'ssn', 'start', 'salary', 'left_date', 'note', 'photo_asset'],
+  employees: ['id', 'name', 'entity', 'status', 'ssn', 'start', 'salary', 'left_date', 'note', 'photo_asset', 'payroll', 'hire_date', 'pay_salary'],
   promotions: ['id', 'emp_id', 'date', 'salary', 'note'],
+  raises: ['id', 'emp_id', 'date', 'from_salary', 'salary', 'note'],
   docs: ['id', 'emp_id', 'kind', 'title', 'file_name', 'content_type', 'size', 'drive_id', 'uploaded_at'],
   folders: ['id', 'drive_id'],
 };
-const NUM = { salary: 1, size: 1 };
+const NUM = { salary: 1, size: 1, from_salary: 1, pay_salary: 1 };
+// قوائم الموظف المحفوظة بتبويبات منفصلة
+const LISTS = ['promotions', 'raises'];
 
 function out_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
@@ -82,27 +87,33 @@ function newId_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 20); }
 
 // ---------- الموظفين مع الترقيات ----------
 function employees_() {
-  const promos = readAll_('promotions');
+  const lists = {};
+  LISTS.forEach(t => { lists[t] = readAll_(t); });
   return readAll_('employees').map(e => {
-    e.promotions = promos.filter(p => p.emp_id === e.id)
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-      .map(p => ({ date: p.date, salary: p.salary, note: p.note }));
+    LISTS.forEach(t => {
+      e[t] = lists[t].filter(p => p.emp_id === e.id)
+        .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+        .map(p => { const o = Object.assign({}, p); delete o.id; delete o.emp_id; return o; });
+    });
     return e;
   });
 }
-function setPromotions_(empId, list) {
-  const sh = sheet_('promotions');
+function setList_(tab, empId, list) {
+  const sh = sheet_(tab);
   const n = sh.getLastRow() - 1;
   if (n > 0) {
     const ids = sh.getRange(2, 2, n, 1).getDisplayValues();
     for (let i = ids.length - 1; i >= 0; i--) if (ids[i][0] === empId) sh.deleteRow(i + 2);
   }
-  (list || []).forEach(p => writeRow_('promotions', newId_(), { emp_id: empId, date: p.date, salary: p.salary, note: p.note }));
+  (list || []).forEach(p => writeRow_(tab, newId_(), Object.assign({}, p, { emp_id: empId })));
 }
 function saveEmployee_(id, data) {
-  const promos = data.promotions;
-  writeRow_('employees', id, data);
-  if (promos !== undefined) setPromotions_(id, promos);
+  // صفحة قديمة مفتوحة عند أحد ما تعرف حقول الرواتب، فنحافظ على الموجود بدل ما نفرّغه
+  const cur = readAll_('employees').find(x => x.id === id) || {};
+  const row = Object.assign({}, data);
+  ['payroll', 'hire_date', 'pay_salary'].forEach(c => { if (row[c] === undefined) row[c] = cur[c]; });
+  writeRow_('employees', id, row);
+  LISTS.forEach(t => { if (data[t] !== undefined) setList_(t, id, data[t]); });
 }
 
 // ---------- الملفات ----------
@@ -138,7 +149,7 @@ function writeReport_(tabs) {
 function doGet(e) {
   try {
     checkKey_(e.parameter.key);
-    return out_({ ok: true, employees: employees_(), docs: readAll_('docs') });
+    return out_({ ok: true, v: VERSION, employees: employees_(), docs: readAll_('docs') });
   } catch (err) {
     return out_({ ok: false, error: String(err.message || err) });
   }
@@ -188,7 +199,7 @@ function doPost(e) {
         const d = readAll_('docs').find(x => x.id === id);
         if (d && d.drive_id) { try { DriveApp.getFileById(d.drive_id).setTrashed(true); } catch (x) {} }
       }
-      if (col === 'employees') setPromotions_(id, []);
+      if (col === 'employees') LISTS.forEach(t => setList_(t, id, []));
       deleteRow_(col, id);
     } else {
       throw new Error('bad_op');

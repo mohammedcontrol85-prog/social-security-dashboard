@@ -1,442 +1,158 @@
 <!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>الضمان الاجتماعي</title>
-<meta name="claude:search" content="Arabic right-to-left staff dashboard with tabs, tables and forms for employee records, saved to a Google Sheet.">
+<title>إدارة الموظفين</title>
+<meta name="claude:search" content="Arabic right-to-left staff management app with three coloured tabs: social security, salaries and promotions. Add employees, upload their documents, record promotions and see who is due one.">
+<link rel="stylesheet" href="style.css?v=11">
+<script src="config.js?v=11"></script>
+<script src="store.js?v=11"></script>
 
-<link rel="stylesheet" href="style.css?v=9">
-<script src="config.js?v=9"></script>
-<script src="store.js?v=9"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
-<meta name="dash-one-writer">
-<meta name="dash-form" content="dashboard">
-
-<div class="ssd" dir="rtl" lang="ar" data-read>
-  <header id="top" class="ssd-hero">
-    <nav style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><a class="ssd-btn small" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1MX1QOYGzLbMUx-fwELC1dwUajpBNrKhTJrrcQbpAsX0/edit">📊 شيت التقارير</a><a class="ssd-btn small" target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1vVOw0-wYGD5yYaLu0OXR0v08dNDNtnUV1wpyjtFEMv8/edit">🗂️ شيت البيانات</a><a class="ssd-btn small" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/10niJucy0tYZImWl4zc6ncw37aVvdtz37">📁 مستمسكات الموظفين</a><button type="button" class="ssd-btn small" id="sync-now">مزامنة الآن</button><span id="sync-msg" role="status"></span></nav>
-    <h1>الضمان الاجتماعي</h1>
-    <p class="ssd-lead">عدد الموظفين الحاليين في الشركة والمنظمة <b class="dash-skeleton" data-draw="k-head" data-source="summary" data-field="headcount" data-where="entity=الكل">—</b>، وإجمالي الرواتب الشهرية <b class="dash-skeleton" data-draw="k-pay" data-source="summary" data-field="payroll" data-where="entity=الكل">—</b> دينار، و<b class="dash-skeleton" data-draw="k-new" data-source="summary" data-field="new_this_year" data-where="entity=الكل">—</b> منهم عُيّنوا هذه السنة.</p>
+<!--BODY-->
+<div class="hr" id="hr" dir="rtl" lang="ar" data-tab="social">
+  <header class="hero">
+    <div class="wrap">
+      <div class="hero-top">
+        <h1>إدارة الموظفين</h1>
+        <button type="button" class="add" id="add-btn">+ موظف</button>
+      </div>
+      <button type="button" class="big" id="big"><span id="big-label"></span><b id="big-num">—</b></button>
+      <nav class="tabs" role="tablist" aria-label="الأقسام">
+        <button type="button" role="tab" data-go="social">الضمان</button>
+        <button type="button" role="tab" data-go="salaries">الرواتب</button>
+        <button type="button" role="tab" data-go="promotions">الترقيات</button>
+      </nav>
+    </div>
   </header>
 
-  <nav class="ssd-tabs" role="tablist" aria-label="الأقسام">
-    <button type="button" role="tab" class="on" aria-selected="true" data-tab="overview">نظرة عامة</button>
-    <button type="button" role="tab" aria-selected="false" data-tab="company">الشركة</button>
-    <button type="button" role="tab" aria-selected="false" data-tab="org">المنظمة</button>
-  </nav>
+  <main class="wrap">
+    <div class="stats" id="stats"></div>
+    <div class="chips" id="chips"></div>
+    <h2 class="list-title" id="list-title" aria-live="polite"></h2>
+    <div class="cards" id="cards"><p class="empty">جاري التحميل…</p></div>
 
-  <form class="ssd-card ssd-form" id="emp-form" hidden autocomplete="off">
-    <h2 class="ssd-form-title-add">إضافة موظف</h2>
-    <h2 class="ssd-form-title-edit" hidden>تعديل بيانات موظف</h2>
-    <div class="ssd-fields">
-      <label>الجهة<select class="dash-select" name="f_entity"><option value="شركة">شركة</option><option value="منظمة">منظمة</option></select></label>
-      <label>الاسم<input name="f_name" required maxlength="120"></label>
-      <label>رقم الضمان<input name="f_ssn" inputmode="numeric" maxlength="20"></label>
-      <label>تاريخ الاحتساب<input type="date" name="f_start" min="2000-01-01" max="2100-12-31"></label>
-      <label>الراتب<input type="number" name="f_salary" min="0" step="1000"></label>
-      
-      <label class="ssd-edit-only">تاريخ الخروج<input type="date" name="f_left_date" min="2000-01-01" max="2100-12-31"><small>الحالة تتغير وحدها: نشط لحد يوم الخروج، ومن يومه يصير «غادر». اتركه فارغ إذا بعده يشتغل.</small></label>
-      <label class="ssd-wide">ملاحظة<input name="f_note" maxlength="300"></label>
-      <label>الصورة الشخصية<input type="file" name="f_photo" accept="image/*"></label>
-    </div>
-    <fieldset class="ssd-docslots">
-      <legend>المستمسكات</legend>
-      <div class="ssd-upload ssd-qrow">
-        <label>نوع المستمسك<select class="dash-select" name="q_kind"><option value="البطاقة الوطنية">البطاقة الوطنية</option><option value="هوية الأحوال المدنية">هوية الأحوال المدنية</option><option value="شهادة الجنسية">شهادة الجنسية</option><option value="بطاقة السكن">بطاقة السكن</option><option value="جواز السفر">جواز السفر</option><option value="الشهادة الدراسية">الشهادة الدراسية</option><option value="عقد العمل">عقد العمل</option><option value="صورة شخصية">صورة شخصية</option><option value="أخرى">أخرى</option></select></label>
-        <label>وصف (اختياري)<input name="q_title" maxlength="120" placeholder="مثلاً: الوجه الأمامي"></label>
-        <label>الملف<input type="file" name="q_file" accept="image/*,application/pdf"></label>
-        <button type="button" class="ssd-btn" data-act="queue-add">+ إضافة مستمسك</button>
-        <p class="ssd-msg" data-q="nofile" hidden>اختاري ملفاً أولاً (صورة أو PDF، حتى 20 ميغابايت).</p>
+    <section id="social-extra">
+      <details class="box" id="compare">
+        <summary>مقارنة الشركة والمنظمة</summary>
+        <div class="scroll"><table>
+          <thead><tr><th>الجهة</th><th>الحاليين</th><th>مجموع رواتب الضمان</th><th>المتوسط</th><th>جدد هالسنة</th><th>غادروا</th><th>ناقصة</th></tr></thead>
+          <tbody id="compare-rows"></tbody>
+        </table></div>
+      </details>
+      <details class="box" id="period">
+        <summary>مجموع رواتب الضمان لفترة</summary>
+        <div class="chips" id="presets">
+          <button type="button" data-preset="this-month">هذا الشهر</button>
+          <button type="button" data-preset="last-month">الشهر الماضي</button>
+          <button type="button" data-preset="last-3">آخر 3 أشهر</button>
+          <button type="button" data-preset="last-6">آخر 6 أشهر</button>
+          <button type="button" data-preset="this-year">هذه السنة</button>
+          <button type="button" data-preset="last-year">السنة الماضية</button>
+          <button type="button" data-preset="all">من البداية لليوم</button>
+        </div>
+        <div class="fields">
+          <label>من تاريخ<input type="date" id="p-from" min="2000-01-01" max="2100-12-31"></label>
+          <label>إلى تاريخ<input type="date" id="p-to" min="2000-01-01" max="2100-12-31"></label>
+        </div>
+        <div class="grid" id="p-sums"></div>
+        <div class="scroll"><table>
+          <thead><tr><th>الاسم</th><th>الجهة</th><th>الأيام</th><th>المجموع (دينار)</th></tr></thead>
+          <tbody id="p-rows"></tbody>
+        </table></div>
+      </details>
+    </section>
+
+    <footer>
+      <div class="chips">
+        <a target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1MX1QOYGzLbMUx-fwELC1dwUajpBNrKhTJrrcQbpAsX0/edit">شيت التقارير</a>
+        <a target="_blank" rel="noopener" href="https://docs.google.com/spreadsheets/d/1vVOw0-wYGD5yYaLu0OXR0v08dNDNtnUV1wpyjtFEMv8/edit">شيت البيانات</a>
+        <a target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/10niJucy0tYZImWl4zc6ncw37aVvdtz37">مستمسكات الموظفين</a>
+        <button type="button" id="sync-now">مزامنة الآن</button>
       </div>
-      <ul class="ssd-qlist" data-draw="queued-docs"></ul>
-    </fieldset>
-    <div class="ssd-actions">
-      <button type="submit" class="ssd-btn primary">حفظ</button>
-      <button type="button" class="ssd-btn" data-act="cancel">إلغاء</button>
-      <span class="ssd-spacer"></span>
-      <button type="button" class="ssd-btn danger" data-act="delete" hidden>حذف</button>
-      <button type="button" class="ssd-btn danger" data-act="confirm-delete" hidden>تأكيد الحذف</button>
-    </div>
-    <p class="ssd-msg ssd-form-err" hidden>ما انحفظ التغيير. تأكدي إن عندج صلاحية التعديل وحاولي مرة ثانية.</p>
-    <p class="ssd-msg ssd-form-need" hidden>اكتبي اسم الموظف.</p>
-    <p class="ssd-msg" data-fu="busy" hidden>جاري الحفظ ورفع الملفات…</p>
-    <p class="ssd-msg ssd-form-err" data-fu="partial" hidden>انحفظ الموظف، بس بعض الملفات ما انرفعت (لازم صورة أو PDF أقل من 20 ميغابايت). تكدرين ترفعيها من ملفه.</p>
-  </form>
+      <p id="sync-msg" role="status"></p>
+      <details>
+        <summary>كيف تُحسب الأرقام</summary>
+        <p><b>الترقيات:</b> كل سنتين من آخر ترقية مسجلة، وإذا ماكو ترقية فمن تاريخ التعيين. من يوصل اليوم يصير «مستحقة».</p>
+        <p><b>الرواتب:</b> الراتب الفعلي هو آخر ترقية حلّ تاريخها، وهو منفصل عن راتب الضمان. المجموع ما يحسب اللي غادر ولا اللي بعده ما بدا.</p>
+        <p><b>الضمان:</b> الحالة تنحسب وحدها بتوقيت بغداد: «غادر» من يوم الخروج، و«قريباً» إذا تاريخ الاحتساب بعده ما وصل، و«ناقص» إذا ماكو رقم ضمان أو تاريخ أو راتب. رواتب الفترة تنحسب باليوم: راتب الشهر على عدد أيامه.</p>
+      </details>
+    </footer>
+  </main>
 
-  <section class="ssd-card ssd-profile" id="emp-profile" hidden aria-label="ملف الموظف">
-    <div class="ssd-profile-head">
-      <div class="ssd-avatar" aria-hidden="true" data-draw="profile-photo"></div>
-      <div class="ssd-profile-name" data-draw="profile-head"></div>
-      <span class="ssd-spacer"></span>
-      <button type="button" class="ssd-btn small primary" data-act="promo-open">+ إضافة ترقية</button>
-      <button type="button" class="ssd-btn small primary" data-act="upload-open">+ رفع مستمسك</button>
-      <button type="button" class="ssd-btn small" data-act="profile-edit">تعديل البيانات</button>
-      <button type="button" class="ssd-btn small" data-act="profile-close">إغلاق ✕</button>
-    </div>
-    <div class="ssd-profile-grid" data-draw="profile-info" data-source="staff"></div>
+  <dialog id="profile" class="sheet" aria-label="ملف الموظف"><div id="profile-body"></div></dialog>
 
-    <h3 class="ssd-h3">سجل الرواتب والترقيات</h3>
-    <ul class="ssd-timeline" data-draw="profile-history" data-source="employees"></ul>
-    <p class="ssd-msg" data-pr-done hidden>✓ تمت إضافة الترقية.</p>
-    <div class="ssd-modal-back" data-promo-modal hidden>
-    <form class="ssd-modal" data-promo autocomplete="off" role="dialog" aria-label="إضافة ترقية">
-      <h3 class="ssd-h3">إضافة ترقية</h3>
-      <label>تاريخ الترقية<input type="date" name="pr_date" min="2000-01-01" max="2100-12-31" required></label>
-      <label>الراتب الجديد (دينار)<input type="number" name="pr_salary" min="0" step="1000" required></label>
-      <label>ملاحظة (اختياري)<input name="pr_note" maxlength="120"></label>
-      <p class="ssd-msg" data-pr="need" hidden>اكتبي تاريخ الترقية والراتب الجديد.</p>
-      <p class="ssd-msg ssd-form-err" data-pr="err" hidden>ما انحفظت الترقية. حاولي مرة ثانية.</p>
-      <div class="ssd-actions">
-        <button type="submit" class="ssd-btn primary">حفظ الترقية</button>
-        <button type="button" class="ssd-btn" data-act="promo-cancel">إلغاء</button>
+  <dialog id="emp-dlg" class="sheet" aria-labelledby="emp-title">
+    <form id="emp-form" autocomplete="off" novalidate>
+      <div class="sheet-head"><h2 id="emp-title">إضافة موظف</h2><button type="button" class="x" data-close aria-label="إغلاق">✕</button></div>
+      <div class="fields">
+        <label class="wide">الاسم<input id="f_name" maxlength="120"></label>
+      </div>
+      <fieldset>
+        <legend><label class="tick"><input type="checkbox" id="f_reg"> مسجل بالضمان</label></legend>
+        <div class="fields" id="reg-fields">
+          <label>الجهة<select id="f_entity"><option>شركة</option><option>منظمة</option></select></label>
+          <label>رقم الضمان<input id="f_ssn" inputmode="numeric" maxlength="20"></label>
+          <label>تاريخ الاحتساب<input type="date" id="f_start" min="2000-01-01" max="2100-12-31"></label>
+          <label>راتب الضمان عند البدء<input type="number" id="f_salary" min="0" step="any" inputmode="numeric"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend><label class="tick"><input type="checkbox" id="f_payroll"> يطلع بالرواتب والترقيات</label></legend>
+        <div class="fields" id="pay-fields">
+          <label>تاريخ التعيين<input type="date" id="f_hire_date" min="1990-01-01" max="2100-12-31"></label>
+          <label>الراتب الفعلي<input type="number" id="f_pay_salary" min="0" step="any" inputmode="numeric"><small id="pay-hint">راتبه قبل أول ترقية مسجلة.</small></label>
+        </div>
+      </fieldset>
+      <div class="fields">
+        <label id="left-field">تاريخ الخروج<input type="date" id="f_left_date" min="2000-01-01" max="2100-12-31"><small>اتركه فارغ إذا بعده يشتغل.</small></label>
+        <label>الصورة الشخصية<input type="file" id="f_photo" accept="image/*"></label>
+        <label class="wide">ملاحظة<input id="f_note" maxlength="300"></label>
+      </div>
+      <fieldset>
+        <legend>المستمسكات</legend>
+        <div class="fields">
+          <label>النوع<select id="q_kind" data-kinds></select></label>
+          <label>وصف (اختياري)<input id="q_title" maxlength="120" placeholder="مثلاً: الوجه الأمامي"></label>
+          <label>الملف<input type="file" id="q_file" accept="image/*,application/pdf"></label>
+          <button type="button" class="btn" id="q_add">+ مستمسك ثاني</button>
+        </div>
+        <ul class="queue" id="queue"></ul>
+      </fieldset>
+      <p class="msg" id="emp-msg" role="status"></p>
+      <div class="acts">
+        <button type="submit" class="btn main">حفظ</button>
+        <button type="button" class="btn" data-close>إلغاء</button>
+        <button type="button" class="btn bad push" id="emp-del">حذف الموظف</button>
       </div>
     </form>
-    </div>
+  </dialog>
 
-    <h3 class="ssd-h3">المستمسكات الشخصية</h3>
-    <ul class="ssd-docs" data-draw="profile-docs" data-source="docs"></ul>
-    <p class="ssd-msg" data-up-done hidden>✓ تم رفع المستمسك.</p>
-    <div class="ssd-modal-back" data-upload-modal hidden>
-    <form class="ssd-modal" data-upload autocomplete="off" role="dialog" aria-label="رفع مستمسك">
-      <h3 class="ssd-h3">رفع مستمسك</h3>
-      <label>نوع المستمسك<select class="dash-select" name="u_kind">
-        <option value="البطاقة الوطنية">البطاقة الوطنية</option>
-        <option value="هوية الأحوال المدنية">هوية الأحوال المدنية</option>
-        <option value="شهادة الجنسية">شهادة الجنسية</option>
-        <option value="بطاقة السكن">بطاقة السكن</option>
-        <option value="جواز السفر">جواز السفر</option>
-        <option value="الشهادة الدراسية">الشهادة الدراسية</option>
-        <option value="عقد العمل">عقد العمل</option>
-        <option value="صورة شخصية">صورة شخصية</option>
-        <option value="أخرى">أخرى</option>
-      </select></label>
-      <label>وصف (اختياري)<input name="u_title" maxlength="120" placeholder="مثلاً: الوجه الأمامي"></label>
-      <label>الملف<input type="file" name="u_file" accept="image/*,application/pdf"></label>
-      <p class="ssd-msg" data-up="busy" hidden>جاري الرفع…</p>
-      <p class="ssd-msg" data-up="nofile" hidden>اختاري ملفاً أولاً (صورة أو PDF، حتى 20 ميغابايت).</p>
-      <p class="ssd-msg ssd-form-err" data-up="err" hidden>ما انرفع الملف. تأكدي إنه صورة أو PDF وحجمه أقل من 20 ميغابايت، وحاولي مرة ثانية.</p>
-      <p class="ssd-msg" data-up="noassets" hidden>رفع الملفات متاح فقط لمن عنده صلاحية التعديل على الداشبورد.</p>
-      <div class="ssd-actions">
-        <button type="submit" class="ssd-btn primary">رفع المستمسك</button>
-        <button type="button" class="ssd-btn" data-act="upload-cancel">إلغاء</button>
+  <dialog id="raise-dlg" class="sheet small" aria-labelledby="raise-title">
+    <form id="raise-form" autocomplete="off" novalidate>
+      <div class="sheet-head"><h2 id="raise-title"></h2><button type="button" class="x" data-close aria-label="إغلاق">✕</button></div>
+      <div class="fields">
+        <label class="wide">التاريخ<input type="date" id="r_date" min="1990-01-01" max="2100-12-31"></label>
+        <label id="r-from-field">شكد جان الراتب<input type="number" id="r_from" min="0" step="any" inputmode="numeric"></label>
+        <label>شكد صار الراتب<input type="number" id="r_salary" min="0" step="any" inputmode="numeric"></label>
+        <label class="wide">ملاحظة (اختياري)<input id="r_note" maxlength="120"></label>
       </div>
+      <p class="msg" id="raise-msg" role="status"></p>
+      <div class="acts"><button type="submit" class="btn main">حفظ</button><button type="button" class="btn" data-close>إلغاء</button><button type="button" class="btn bad push" id="raise-del">حذف</button></div>
     </form>
-    </div>
-  </section>
+  </dialog>
 
-  <section class="ssd-panel" id="overview" role="tabpanel" data-entity="الكل">
-    <div class="ssd-toolbar"><button type="button" class="ssd-btn primary" data-act="add" data-ent="الكل">+ إضافة موظف</button></div>
-    <div class="ssd-kpis">
-      <div class="ssd-card ssd-click" id="kpi-headcount-all" data-embeddable data-detail="current" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-blue" aria-hidden="true">👥</div>
-        <div class="ssd-kpi-label">الموظفون الحاليون</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-head" data-source="summary" data-field="headcount" data-where="entity=الكل">—</div>
-        <div class="ssd-split" data-draw="k-head-split" aria-label="التوزيع حسب الجهة"></div>
-        <div class="ssd-kpi-note">دون من غادر</div>
+  <dialog id="up-dlg" class="sheet small" aria-labelledby="up-title">
+    <form id="up-form" autocomplete="off" novalidate>
+      <div class="sheet-head"><h2 id="up-title">رفع مستمسك</h2><button type="button" class="x" data-close aria-label="إغلاق">✕</button></div>
+      <div class="fields">
+        <label class="wide">النوع<select id="u_kind" data-kinds></select></label>
+        <label class="wide">وصف (اختياري)<input id="u_title" maxlength="120" placeholder="مثلاً: الوجه الأمامي"></label>
+        <label class="wide">الملف (صورة أو PDF)<input type="file" id="u_file" accept="image/*,application/pdf"></label>
       </div>
-      <div class="ssd-card ssd-click" id="kpi-payroll-all" data-embeddable data-detail="current" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-green" aria-hidden="true">💰</div>
-        <div class="ssd-kpi-label">إجمالي الرواتب الشهرية (دينار)</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-pay" data-source="summary" data-field="payroll" data-where="entity=الكل">—</div>
-        <div class="ssd-kpi-note">بآخر راتب نافذ لكل موظف</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-avg-all" data-embeddable data-detail="current" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-violet" aria-hidden="true">📊</div>
-        <div class="ssd-kpi-label">متوسط الراتب (دينار)</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-avg" data-source="summary" data-field="avg_salary" data-where="entity=الكل">—</div>
-        <div class="ssd-kpi-note">للموظفين الحاليين</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-new-all" data-embeddable data-detail="new" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-teal" aria-hidden="true">✨</div>
-        <div class="ssd-kpi-label">تعيينات هذه السنة</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-new" data-source="summary" data-field="new_this_year" data-where="entity=الكل">—</div>
-        <div class="ssd-kpi-note">حسب تاريخ الاحتساب</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-left-all" data-embeddable data-detail="left" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-gray" aria-hidden="true">🚪</div>
-        <div class="ssd-kpi-label">غادروا</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-left" data-source="summary" data-field="left" data-where="entity=الكل">—</div>
-        <div class="ssd-kpi-note">خروج من التعيين</div>
-      </div>
-      <div class="ssd-card ssd-warn ssd-click" id="kpi-missing-all" data-embeddable data-detail="missing" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-amber" aria-hidden="true">⚠️</div>
-        <div class="ssd-kpi-label">سجلات بيانات ناقصة</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-miss" data-source="summary" data-field="incomplete" data-where="entity=الكل">—</div>
-        <div class="ssd-kpi-note">تحتاج إكمالاً في الجدول</div>
-      </div>
-    </div>
-    <div class="ssd-card ssd-detail" data-detail-box hidden>
-      <div class="ssd-detail-head">
-        <h2 data-detail-title="current" hidden>الموظفون الحاليون</h2>
-        <h2 data-detail-title="new" hidden>تعيينات هذه السنة</h2>
-        <h2 data-detail-title="left" hidden>الموظفون اللي غادروا</h2>
-        <h2 data-detail-title="missing" hidden>سجلات بيانات ناقصة</h2>
-        <button type="button" class="ssd-btn small" data-detail-close>إغلاق ✕</button>
-      </div>
-      <div class="ssd-tablewrap">
-        <table data-source="staff" data-row-key="name">
-          <thead><tr>
-            <th data-field="name">الاسم</th>
-            <th data-field="entity">الجهة</th>
-            <th data-field="start">تاريخ الاحتساب</th>
-            <th data-field="current_salary">الراتب الحالي</th>
-            <th data-field="service">مدة الخدمة</th>
-            <th data-field="status">الحالة</th>
-            <th>تفاصيل</th>
-            <th></th>
-          </tr></thead>
-          <tbody data-draw="detail-rows"></tbody>
-        </table>
-      </div>
-    </div>
-    <div class="ssd-card" id="period" data-embeddable>
-      <h2>إجمالي الرواتب لفترة</h2>
-      <div class="ssd-presets" role="group" aria-label="فترات جاهزة">
-        <button type="button" class="ssd-btn small" data-preset="this-month">هذا الشهر</button>
-        <button type="button" class="ssd-btn small" data-preset="last-month">الشهر الماضي</button>
-        <button type="button" class="ssd-btn small" data-preset="last-3">آخر 3 أشهر</button>
-        <button type="button" class="ssd-btn small" data-preset="last-6">آخر 6 أشهر</button>
-        <button type="button" class="ssd-btn small" data-preset="this-year">هذه السنة</button>
-        <button type="button" class="ssd-btn small" data-preset="last-year">السنة الماضية</button>
-        <button type="button" class="ssd-btn small" data-preset="all">من البداية لليوم</button>
-      </div>
-      <div class="ssd-period-ctl">
-        <label>من تاريخ<input type="date" data-period="from" min="2000-01-01" max="2100-12-31" aria-label="من تاريخ"></label>
-        <label>إلى تاريخ<input type="date" data-period="to" min="2000-01-01" max="2100-12-31" aria-label="إلى تاريخ"></label>
-      </div>
-      <div class="ssd-kpis">
-        <div class="ssd-sub">
-          <div class="ssd-kpi-label">الإجمالي (دينار)</div>
-          <div class="ssd-kpi-value dash-skeleton" data-draw="p-total" data-ent="الكل" data-source="period_sum" data-field="total" data-where="entity=الكل">—</div>
-        </div>
-        <div class="ssd-sub">
-          <div class="ssd-kpi-label">الشركة (دينار)</div>
-          <div class="ssd-kpi-value dash-skeleton" data-draw="p-total" data-ent="شركة" data-source="period_sum" data-field="total" data-where="entity=شركة">—</div>
-        </div>
-        <div class="ssd-sub">
-          <div class="ssd-kpi-label">المنظمة (دينار)</div>
-          <div class="ssd-kpi-value dash-skeleton" data-draw="p-total" data-ent="منظمة" data-source="period_sum" data-field="total" data-where="entity=منظمة">—</div>
-        </div>
-      </div>
-      <p class="ssd-kpi-note">عدد أيام الفترة: <b data-draw="p-months" data-source="period_sum" data-field="days" data-where="entity=الكل">—</b></p>
-      <div class="ssd-tablewrap">
-        <table data-source="period_staff" data-row-key="name">
-          <thead><tr>
-            <th data-field="name">الاسم</th>
-            <th data-field="entity">الجهة</th>
-            <th data-source="staff" data-field="service">مدة الخدمة</th>
-            <th data-field="total">مجموع الرواتب (دينار)</th>
-          </tr></thead>
-          <tbody class="dash-skeleton" data-draw="period-rows"></tbody>
-        </table>
-      </div>
-    </div>
-    <div class="ssd-card" id="by-entity" data-embeddable>
-      <h2>مقارنة الشركة والمنظمة</h2>
-      <div class="ssd-tablewrap">
-        <table data-source="summary" data-row-key="entity">
-          <thead><tr>
-            <th data-field="entity">الجهة</th>
-            <th data-field="headcount">الموظفون الحاليون</th>
-            <th data-field="payroll">إجمالي الرواتب (دينار)</th>
-            <th data-field="avg_salary">متوسط الراتب (دينار)</th>
-            <th data-field="new_this_year">تعيينات هذه السنة</th>
-            <th data-field="left">غادروا</th>
-            <th data-field="incomplete">بيانات ناقصة</th>
-          </tr></thead>
-          <tbody class="dash-skeleton" data-draw="entity-rows"></tbody>
-        </table>
-      </div>
-    </div>
-    <div class="ssd-card" id="missing-all" data-embeddable>
-      <h2>بيانات تحتاج إكمالاً</h2>
-      <ul class="ssd-missing" data-draw="missing" data-source="staff" data-field="missing"></ul>
-    </div>
-  </section>
-
-  <section class="ssd-panel" id="company" role="tabpanel" data-entity="شركة" hidden>
-    <div class="ssd-toolbar"><button type="button" class="ssd-btn primary" data-act="add" data-ent="شركة">+ إضافة موظف</button></div>
-    <h2 class="ssd-panel-title">الشركة</h2>
-    <div class="ssd-kpis">
-      <div class="ssd-card ssd-click" id="kpi-headcount-company" data-embeddable data-detail="current" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-blue" aria-hidden="true">👥</div>
-        <div class="ssd-kpi-label">الموظفون الحاليون</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-head" data-source="summary" data-field="headcount" data-where="entity=شركة">—</div>
-        <div class="ssd-kpi-note">دون من غادر</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-payroll-company" data-embeddable data-detail="current" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-green" aria-hidden="true">💰</div>
-        <div class="ssd-kpi-label">إجمالي الرواتب الشهرية (دينار)</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-pay" data-source="summary" data-field="payroll" data-where="entity=شركة">—</div>
-        <div class="ssd-kpi-note">بآخر راتب نافذ لكل موظف</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-avg-company" data-embeddable data-detail="current" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-violet" aria-hidden="true">📊</div>
-        <div class="ssd-kpi-label">متوسط الراتب (دينار)</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-avg" data-source="summary" data-field="avg_salary" data-where="entity=شركة">—</div>
-        <div class="ssd-kpi-note">للموظفين الحاليين</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-new-company" data-embeddable data-detail="new" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-teal" aria-hidden="true">✨</div>
-        <div class="ssd-kpi-label">تعيينات هذه السنة</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-new" data-source="summary" data-field="new_this_year" data-where="entity=شركة">—</div>
-        <div class="ssd-kpi-note">حسب تاريخ الاحتساب</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-left-company" data-embeddable data-detail="left" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-gray" aria-hidden="true">🚪</div>
-        <div class="ssd-kpi-label">غادروا</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-left" data-source="summary" data-field="left" data-where="entity=شركة">—</div>
-        <div class="ssd-kpi-note">خروج من التعيين</div>
-      </div>
-      <div class="ssd-card ssd-warn ssd-click" id="kpi-missing-company" data-embeddable data-detail="missing" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-amber" aria-hidden="true">⚠️</div>
-        <div class="ssd-kpi-label">سجلات بيانات ناقصة</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-miss" data-source="summary" data-field="incomplete" data-where="entity=شركة">—</div>
-        <div class="ssd-kpi-note">تحتاج إكمالاً في الجدول</div>
-      </div>
-    </div>
-    <div class="ssd-card ssd-detail" data-detail-box hidden>
-      <div class="ssd-detail-head">
-        <h2 data-detail-title="current" hidden>الموظفون الحاليون</h2>
-        <h2 data-detail-title="new" hidden>تعيينات هذه السنة</h2>
-        <h2 data-detail-title="left" hidden>الموظفون اللي غادروا</h2>
-        <h2 data-detail-title="missing" hidden>سجلات بيانات ناقصة</h2>
-        <button type="button" class="ssd-btn small" data-detail-close>إغلاق ✕</button>
-      </div>
-      <div class="ssd-tablewrap">
-        <table data-source="staff" data-row-key="name">
-          <thead><tr>
-            <th data-field="name">الاسم</th>
-            <th data-field="entity">الجهة</th>
-            <th data-field="start">تاريخ الاحتساب</th>
-            <th data-field="current_salary">الراتب الحالي</th>
-            <th data-field="service">مدة الخدمة</th>
-            <th data-field="status">الحالة</th>
-            <th>تفاصيل</th>
-            <th></th>
-          </tr></thead>
-          <tbody data-draw="detail-rows"></tbody>
-        </table>
-      </div>
-    </div>
-    <div class="ssd-card" id="missing-company" data-embeddable>
-      <h2>بيانات تحتاج إكمالاً</h2>
-      <ul class="ssd-missing" data-draw="missing" data-source="staff" data-field="missing"></ul>
-    </div>
-    <div class="ssd-card" id="staff-company" data-embeddable>
-      <h2>سجل الموظفين</h2>
-      <div class="ssd-tablewrap">
-        <table data-source="staff" data-row-key="name">
-          <thead><tr>
-            <th data-field="name">الاسم</th>
-            <th data-field="start">تاريخ الاحتساب</th>
-            <th data-field="salary_start">الراتب عند البدء</th>
-            <th data-field="current_salary">الراتب الحالي</th>
-            <th data-field="raise">مجموع الزيادات</th>
-            <th data-field="service">مدة الخدمة</th>
-            <th data-field="status">الحالة</th>
-            <th data-field="note">ملاحظة</th>
-            <th></th>
-          </tr></thead>
-          <tbody class="dash-skeleton" data-draw="staff-rows"></tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <section class="ssd-panel" id="org" role="tabpanel" data-entity="منظمة" hidden>
-    <div class="ssd-toolbar"><button type="button" class="ssd-btn primary" data-act="add" data-ent="منظمة">+ إضافة موظف</button></div>
-    <h2 class="ssd-panel-title">المنظمة</h2>
-    <div class="ssd-kpis">
-      <div class="ssd-card ssd-click" id="kpi-headcount-org" data-embeddable data-detail="current" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-blue" aria-hidden="true">👥</div>
-        <div class="ssd-kpi-label">الموظفون الحاليون</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-head" data-source="summary" data-field="headcount" data-where="entity=منظمة">—</div>
-        <div class="ssd-kpi-note">دون من غادر</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-payroll-org" data-embeddable data-detail="current" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-green" aria-hidden="true">💰</div>
-        <div class="ssd-kpi-label">إجمالي الرواتب الشهرية (دينار)</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-pay" data-source="summary" data-field="payroll" data-where="entity=منظمة">—</div>
-        <div class="ssd-kpi-note">بآخر راتب نافذ لكل موظف</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-avg-org" data-embeddable data-detail="current" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-violet" aria-hidden="true">📊</div>
-        <div class="ssd-kpi-label">متوسط الراتب (دينار)</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-avg" data-source="summary" data-field="avg_salary" data-where="entity=منظمة">—</div>
-        <div class="ssd-kpi-note">للموظفين الحاليين</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-new-org" data-embeddable data-detail="new" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-teal" aria-hidden="true">✨</div>
-        <div class="ssd-kpi-label">تعيينات هذه السنة</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-new" data-source="summary" data-field="new_this_year" data-where="entity=منظمة">—</div>
-        <div class="ssd-kpi-note">حسب تاريخ الاحتساب</div>
-      </div>
-      <div class="ssd-card ssd-click" id="kpi-left-org" data-embeddable data-detail="left" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-gray" aria-hidden="true">🚪</div>
-        <div class="ssd-kpi-label">غادروا</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-left" data-source="summary" data-field="left" data-where="entity=منظمة">—</div>
-        <div class="ssd-kpi-note">خروج من التعيين</div>
-      </div>
-      <div class="ssd-card ssd-warn ssd-click" id="kpi-missing-org" data-embeddable data-detail="missing" role="button" tabindex="0" aria-expanded="false">
-        <div class="ssd-ico ssd-tone-amber" aria-hidden="true">⚠️</div>
-        <div class="ssd-kpi-label">سجلات بيانات ناقصة</div>
-        <div class="ssd-kpi-value dash-skeleton" data-draw="k-miss" data-source="summary" data-field="incomplete" data-where="entity=منظمة">—</div>
-        <div class="ssd-kpi-note">تحتاج إكمالاً في الجدول</div>
-      </div>
-    </div>
-    <div class="ssd-card ssd-detail" data-detail-box hidden>
-      <div class="ssd-detail-head">
-        <h2 data-detail-title="current" hidden>الموظفون الحاليون</h2>
-        <h2 data-detail-title="new" hidden>تعيينات هذه السنة</h2>
-        <h2 data-detail-title="left" hidden>الموظفون اللي غادروا</h2>
-        <h2 data-detail-title="missing" hidden>سجلات بيانات ناقصة</h2>
-        <button type="button" class="ssd-btn small" data-detail-close>إغلاق ✕</button>
-      </div>
-      <div class="ssd-tablewrap">
-        <table data-source="staff" data-row-key="name">
-          <thead><tr>
-            <th data-field="name">الاسم</th>
-            <th data-field="entity">الجهة</th>
-            <th data-field="start">تاريخ الاحتساب</th>
-            <th data-field="current_salary">الراتب الحالي</th>
-            <th data-field="service">مدة الخدمة</th>
-            <th data-field="status">الحالة</th>
-            <th>تفاصيل</th>
-            <th></th>
-          </tr></thead>
-          <tbody data-draw="detail-rows"></tbody>
-        </table>
-      </div>
-    </div>
-    <div class="ssd-card" id="missing-org" data-embeddable>
-      <h2>بيانات تحتاج إكمالاً</h2>
-      <ul class="ssd-missing" data-draw="missing" data-source="staff" data-field="missing"></ul>
-    </div>
-    <div class="ssd-card" id="staff-org" data-embeddable>
-      <h2>سجل الموظفين</h2>
-      <div class="ssd-tablewrap">
-        <table data-source="staff" data-row-key="name">
-          <thead><tr>
-            <th data-field="name">الاسم</th>
-            <th data-field="start">تاريخ الاحتساب</th>
-            <th data-field="salary_start">الراتب عند البدء</th>
-            <th data-field="current_salary">الراتب الحالي</th>
-            <th data-field="raise">مجموع الزيادات</th>
-            <th data-field="service">مدة الخدمة</th>
-            <th data-field="status">الحالة</th>
-            <th data-field="note">ملاحظة</th>
-            <th></th>
-          </tr></thead>
-          <tbody class="dash-skeleton" data-draw="staff-rows"></tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <details>
-    <summary>كيف تُحسب الأرقام</summary>
-    <p>البيانات محفوظة داخل هذا الداشبورد، ونُقلت أول مرة من جدول Google «الضمان الاجتماعي». تُضاف وتُعدّل من زر «إضافة موظف» وزر «تعديل». الراتب الحالي هو آخر راتب بعد ترقية حلّ تاريخها. إجمالي رواتب الفترة يحسب لكل موظف كل يوم عمل فيه ضمن الفترة بالراتب الشهري النافذ في ذلك اليوم مقسوماً على عدد أيام الشهر، فالشهر الكامل يساوي راتباً كاملاً، ولا يُحسب ما قبل تاريخ الاحتساب ولا من تاريخ الخروج فما بعد. مدة الخدمة تُحسب من تاريخ الاحتساب إلى اليوم، أو إلى تاريخ الخروج لمن غادر، بالسنوات والأشهر والأيام. «غادر» تنحسب وحدها من تاريخ الخروج (من يوم الخروج نفسه بتوقيت بغداد)، ولا يدخل في العدد ولا في إجمالي الرواتب. «سيتم الاحتساب قريباً» تعني أن تاريخ الاحتساب بعده ما وصل، وما يدخل بالعدد ولا بالرواتب الحالية لحد يومه. «بيانات ناقصة» تعني أن رقم الضمان أو تاريخ الاحتساب أو الراتب غير موجود. أرقام الضمان تظهر فقط في نموذج التعديل.</p>
-  </details>
+      <p class="msg" id="up-msg" role="status"></p>
+      <div class="acts"><button type="submit" class="btn main">رفع</button><button type="button" class="btn" data-close>إلغاء</button></div>
+    </form>
+  </dialog>
 </div>
+<!--/BODY-->
 
-<script src="app.js?v=9"></script>
-
+<script src="app.js?v=11"></script>
+<script src="sync.js?v=11"></script>

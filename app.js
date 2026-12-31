@@ -1,796 +1,430 @@
+// إدارة الموظفين: سجل واحد لكل موظف يطلع بثلاث تبويبات (الضمان، الرواتب، الترقيات).
+// حقول الموظف:
+//   الضمان:  entity (فارغة = ما مسجل بالضمان)، ssn، start، salary، promotions[{date, salary, note}]
+//   الرواتب: payroll ('نعم')، hire_date، pay_salary، raises[{date, from_salary, salary, note}]
+//   مشترك:   name، left_date، note، photo_asset
+window.hr = (() => {
+  'use strict';
+  const EMP = 'data/hr/employees', DOCS = 'data/hr/docs', YEARS = 2, MAX = 20 * 1024 * 1024;
+  const KINDS = ['البطاقة الوطنية', 'هوية الأحوال المدنية', 'شهادة الجنسية', 'بطاقة السكن', 'جواز السفر', 'الشهادة الدراسية', 'عقد العمل', 'صورة شخصية', 'أخرى'];
+  const LEFT = 'غادر', SOON = 'سيتم الاحتساب قريباً', MISS = 'بيانات ناقصة', ACTIVE = 'نشط';
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props, ...kids) => {
+    const e = document.createElement(tag);
+    for (const k in props || {}) k in e && k !== 'list' ? e[k] = props[k] : e.setAttribute(k, props[k]);
+    e.append(...kids.flat().filter((x) => x != null && x !== false)); return e;
+  };
 
-window.dash=(()=>{const calcs={},draws={},subs=[],store={},params={};
-const data=n=>{if(n in store)return{status:'ok',data:store[n]};const c=calcs[n];if(!c)return{status:'loading'};
- const inp=c.inputs.map(data),bad=inp.find(i=>i.status!=='ok');if(bad)return bad;
- try{return{status:'ok',data:c.fn(...inp.map(i=>i.data))}}catch(e){console.error(e);return{status:'error'}}};
-const draw=(n,fn)=>{if(fn)draws[n]=fn;const f=draws[n];if(!f)return;document.querySelectorAll('[data-draw="'+n+'"]').forEach(el=>{try{f(el);if(Object.keys(store).length)el.classList.remove('dash-skeleton')}catch(e){console.error(n,e)}})};
-const all=()=>{Object.keys(draws).forEach(n=>draw(n));subs.forEach(f=>f())};
-const start=async()=>{const db=await claude.use('db');if(!db){document.body.prepend('تعذر تحميل البيانات. سجّل الدخول وأعد فتح الصفحة.');return}
- for(const n of['employees','docs'])db.collection('data/hr/'+n).onSnapshot(s=>{store[n]=s.docs.map(d=>({...d.data(),id:d.id}));all()},e=>console.error(e));};
-addEventListener('DOMContentLoaded',()=>{all();start()});
-return{data,draw,calc:(n,d)=>{calcs[n]=d},onData:f=>{subs.push(f)},params:()=>({...params}),setParams:p=>{Object.assign(params,p);setTimeout(all)},
-setLink:id=>{try{history.replaceState(null,'','#'+id)}catch(e){}},colors:['#c9643f','#3a7ca5','#6a9a4b','#8a67a8','#b08a2e']}})();
-
-;
-
-dash.calc('staff', {
-  inputs: ['employees'],
-  title: 'الموظفون: الراتب الحالي والحالة',
-  description: 'لكل موظف: آخر راتب نافذ بعد الترقيات، مجموع الزيادات، مدة الخدمة من تاريخ الاحتساب لليوم أو لتاريخ الخروج، والحالة.',
-  fn: (employees) => {
-    // اليوم بتوقيت بغداد
-    const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
-    const n = (v) => (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v;
-    return employees.map((r) => {
-      const salary = n(r.salary), s1 = n(r.salary1), s2 = n(r.salary2);
-      const steps = [[r.promo1_date, s1], [r.promo2_date, s2], ...(Array.isArray(r.promotions) ? r.promotions.map((p) => [p && p.date, n(p && p.salary)]) : [])]
-        .filter(([d, s]) => d && s != null && d <= today).sort((a, b) => a[0] < b[0] ? -1 : 1);
-      const cur = steps.length ? steps[steps.length - 1][1] : salary;
-      const missing = [];
-      if (!/^\d{8,}$/.test(String(r.ssn || '').trim())) missing.push('رقم الضمان');
-      if (!r.start) missing.push('تاريخ الاحتساب');
-      if (salary == null) missing.push('الراتب');
-      // الحالة تنحسب من تاريخ الخروج: من يوم الخروج يصير «غادر»، وقبله «نشط»
-      const left = /^\d{4}-\d{2}-\d{2}$/.test(String(r.left_date || '')) && r.left_date <= today;
-      // إذا تاريخ الاحتساب بعده ما وصل: «سيتم الاحتساب قريباً» (ما يدخل بالعدد ولا بالرواتب الحالية لحد يومه)
-      const soon = !left && /^\d{4}-\d{2}-\d{2}$/.test(String(r.start || '')) && r.start > today;
-      const status = left ? 'غادر' : soon ? 'سيتم الاحتساب قريباً' : (missing.length ? 'بيانات ناقصة' : 'نشط');
-      let service = null, service_months = null, service_days = null;
-      const end = (left && r.left_date) ? r.left_date : today;
-      if (r.start && r.start <= end) {
-        const [y1, m1, d1] = r.start.split('-').map(Number), [y2, m2, d2] = end.split('-').map(Number);
-        let months = (y2 - y1) * 12 + (m2 - m1); if (d2 < d1) months -= 1;
-        months = Math.max(0, months);
-        const ay = y1 + Math.floor((m1 - 1 + months) / 12), am = (m1 - 1 + months) % 12;
-        const dim = new Date(Date.UTC(ay, am + 1, 0)).getUTCDate();
-        const anchor = Date.UTC(ay, am, Math.min(d1, dim));
-        const days = Math.max(0, Math.round((Date.UTC(y2, m2 - 1, d2) - anchor) / 86400000));
-        service_months = months; service_days = days;
-        service = Math.floor(months / 12) + ' سنة ' + (months % 12) + ' شهر ' + days + ' يوم';
-      }
-      return {
-        id: r.id, name: r.name, entity: r.entity, start: r.start || null,
-        salary_start: salary, current_salary: cur,
-        raise: (cur != null && salary != null) ? cur - salary : null,
-        service, service_months, service_days,
-        status, left_date: r.left_date || null, missing: missing.length ? missing.join('، ') : null, note: r.note || null
-      };
-    });
+  // ---------- أرقام وتواريخ ----------
+  const num = (v) => (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v;
+  const fmt = (v) => v == null ? '—' : Number(v).toLocaleString('en-US');
+  const isD = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+  const show = (s) => isD(s) ? `${+s.slice(8)}/${+s.slice(5, 7)}/${s.slice(0, 4)}` : '—';
+  const pad = (x) => String(x).padStart(2, '0');
+  const iso = (y, m, d) => { const t = new Date(Date.UTC(y, m, d)); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
+  const ms = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+  const DAY = 86400000;
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const addYears = (s, n) => { const y = +s.slice(0, 4) + n, m = +s.slice(5, 7); return `${y}-${pad(m)}-${pad(Math.min(+s.slice(8), new Date(Date.UTC(y, m, 0)).getUTCDate()))}`; };
+  const byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+  function span(from, to) {
+    if (!isD(from) || from > to) return null;
+    const [y1, m1, d1] = from.split('-').map(Number), [y2, m2, d2] = to.split('-').map(Number);
+    let months = (y2 - y1) * 12 + (m2 - m1); if (d2 < d1) months -= 1; months = Math.max(0, months);
+    const ay = y1 + Math.floor((m1 - 1 + months) / 12), am = (m1 - 1 + months) % 12;
+    const anchor = Date.UTC(ay, am, Math.min(d1, new Date(Date.UTC(ay, am + 1, 0)).getUTCDate()));
+    return `${Math.floor(months / 12)} سنة ${months % 12} شهر ${Math.max(0, Math.round((ms(to) - anchor) / DAY))} يوم`;
   }
-});
 
-dash.calc('summary', {
-  inputs: ['staff'],
-  title: 'ملخص حسب الجهة',
-  description: 'العدد الحالي وإجمالي ومتوسط الرواتب والتعيينات والمغادرون والسجلات الناقصة، لكل جهة وللجميع.',
-  fn: (staff) => {
-    const year = String(new Date().getFullYear());
-    const agg = (rs, entity) => {
-      const current = rs.filter((r) => r.status !== 'غادر' && r.status !== 'سيتم الاحتساب قريباً');
-      const paid = current.filter((r) => r.current_salary != null);
-      const payroll = paid.reduce((s, r) => s + r.current_salary, 0);
-      return {
-        entity,
-        headcount: current.length,
-        payroll,
-        avg_salary: paid.length ? Math.round(payroll / paid.length) : null,
-        new_this_year: rs.filter((r) => r.start && r.start.slice(0, 4) === year).length,
-        left: rs.filter((r) => r.status === 'غادر').length,
-        incomplete: rs.filter((r) => r.status === 'بيانات ناقصة').length
-      };
-    };
-    const ents = [...new Set(staff.map((r) => r.entity))];
-    return [agg(staff, 'الكل'), ...ents.map((e) => agg(staff.filter((r) => r.entity === e), e))];
+  // ---------- الحساب لكل موظف ----------
+  function view(e, now = today()) {
+    const left = isD(e.left_date) && e.left_date <= now, end = left ? e.left_date : now;
+    const v = { id: e.id, name: e.name || '—', entity: e.entity || null, photo: e.photo_asset || null, note: e.note || null, left, left_date: e.left_date || null, reg: e.entity === 'شركة' || e.entity === 'منظمة', pay: e.payroll === 'نعم' };
+    if (v.reg) {
+      const steps = (e.promotions || []).map((p) => ({ date: p.date, salary: num(p.salary) })).filter((p) => isD(p.date) && p.salary != null && p.date <= now).sort(byDate);
+      v.ssn = e.ssn || null; v.start = e.start || null; v.salary_start = num(e.salary);
+      v.current_salary = steps.length ? steps[steps.length - 1].salary : v.salary_start;
+      const miss = [];
+      if (!/^\d{8,}$/.test(String(e.ssn || '').trim())) miss.push('رقم الضمان');
+      if (!e.start) miss.push('تاريخ الاحتساب');
+      if (v.salary_start == null) miss.push('الراتب');
+      v.missing = miss.join('، ') || null;
+      v.status = left ? LEFT : isD(e.start) && e.start > now ? SOON : miss.length ? MISS : ACTIVE;
+      v.current = v.status === ACTIVE || v.status === MISS;
+      v.service = span(e.start, end);
+    }
+    if (v.pay) {
+      const all = (e.raises || []).map((r) => ({ ...r, salary: num(r.salary), from_salary: num(r.from_salary) })).filter((r) => isD(r.date) && r.salary != null).sort(byDate);
+      const done = all.filter((r) => r.date <= now), last = done[done.length - 1];
+      v.raises = all; v.count = done.length; v.last = last || null; v.hire_date = e.hire_date || null;
+      v.actual = last ? last.salary : num(e.pay_salary);
+      // إذا المبلغ السابق ما مكتوب بالترقية، ناخذه من الترقية اللي قبلها أو من راتبه الأول
+      v.before = last ? last.from_salary ?? (done.length > 1 ? done[done.length - 2].salary : num(e.pay_salary)) : null;
+      v.waiting = isD(e.hire_date) && e.hire_date > now;
+      v.worked = span(e.hire_date, end);
+      v.next = all.find((r) => r.date > now) || null; // ترقية مسجلة بتاريخ جاي
+      v.base = last ? last.date : isD(e.hire_date) ? e.hire_date : null;
+      v.due = v.base ? addYears(v.base, YEARS) : null;
+      v.is_due = !left && !v.next && !!v.due && v.due <= now;
+      v.progress = v.due ? Math.max(0, Math.min(1, (ms(now) - ms(v.base)) / (ms(v.due) - ms(v.base)))) : 0;
+    }
+    return v;
   }
-});
 
-dash.calc('period_staff', {
-  inputs: ['employees'],
-  title: 'رواتب الفترة لكل موظف',
-  description: 'لكل موظف: عدد أيام عمله ضمن الفترة المختارة ومجموع راتبه عنها. كل يوم يُحسب بالراتب الشهري النافذ فيه مقسوماً على عدد أيام ذلك الشهر.',
-  fn: (employees) => {
-    const p = dash.params();
-    const isD = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
-    let from = String(p.from || ''), to = String(p.to || '');
+  // ---------- الحالة العامة ----------
+  const store = { employees: null, docs: null }, subs = [];
+  const emp = (id) => (store.employees || []).find((e) => e.id === id) || null;
+  const staff = () => (store.employees || []).map((e) => view(e));
+  let tab = 'social', filter = null, profileId = null, asked = null, notice = '';
+
+  const pill = (text, cls) => el('span', { className: 'pill ' + (cls || '') }, text);
+  const statusCls = { [ACTIVE]: 'ok', [MISS]: 'warn', [SOON]: 'info', [LEFT]: '' };
+  const statusTxt = (s) => s === SOON ? 'قريباً' : s === MISS ? 'ناقص' : s;
+  const countTxt = (n) => n === 0 ? 'بلا ترقيات' : n === 1 ? 'ترقية وحدة' : n === 2 ? 'ترقيتين' : n <= 10 ? `${n} ترقيات` : `${n} ترقية`;
+  const change = (from, to) => [from != null && el('bdi', {}, fmt(from)), from != null && ' ← ', el('bdi', {}, fmt(to))];
+  const byName = (a, b) => a.name.localeCompare(b.name, 'ar');
+  const blobUrl = (id) => /^[A-Za-z0-9_-]+$/.test(String(id || '')) ? '/_blob/' + id : null;
+  const face = (v) => el('div', { className: 'face', 'aria-hidden': 'true' }, blobUrl(v.photo) ? el('img', { src: blobUrl(v.photo), alt: '' }) : v.name.trim()[0] || '؟');
+
+  // ---------- التبويبات: الأرقام والفلاتر والبطاقات ----------
+  const order = { [ACTIVE]: 0, [MISS]: 1, [SOON]: 2, [LEFT]: 3 };
+  const TABS = {
+    social: {
+      rows: (s) => s.filter((v) => v.reg).sort((a, b) => order[a.status] - order[b.status] || byName(a, b)),
+      big: { key: 'current', label: 'الموظفين الحاليين', value: (r) => fmt(r.length) },
+      stats: ['co', 'org', 'soon'], chips: ['all', 'missing', 'left'],
+      filters: {
+        all: ['الكل', () => true], current: ['الموظفين الحاليين', (v) => v.current],
+        co: ['شركة', (v) => v.current && v.entity === 'شركة'], org: ['منظمة', (v) => v.current && v.entity === 'منظمة'],
+        soon: ['قريباً', (v) => v.status === SOON], missing: ['ناقص بيانات', (v) => !v.left && !!v.missing], left: ['غادروا', (v) => v.left],
+      },
+      card: (v) => ({
+        cls: statusCls[v.status], amount: fmt(v.current_salary), pill: pill(statusTxt(v.status), statusCls[v.status]),
+        sub: `${v.entity}، ` + (v.left ? `خرج ${show(v.left_date)}` : v.left_date ? `يخرج ${show(v.left_date)}` : v.start ? `من ${show(v.start)}` : 'بلا تاريخ'),
+        extra: !v.left && v.missing ? `ينقصه: ${v.missing}` : null,
+      }),
+    },
+    salaries: {
+      rows: (s) => s.filter((v) => v.pay || (v.reg && !v.left)).sort((a, b) => (b.actual ?? -1) - (a.actual ?? -1) || byName(a, b)),
+      big: { key: 'all', label: 'مجموع الرواتب الشهري', value: (r) => fmt(r.filter((v) => !v.waiting).reduce((t, v) => t + (v.actual || 0), 0)) + ' د.ع' },
+      stats: ['all', 'missing'], chips: ['waiting', 'left', 'only'], hideEmpty: true,
+      filters: {
+        all: ['موظف', (v) => v.pay && !v.left], missing: ['ناقص راتب', (v) => v.pay && !v.left && v.actual == null],
+        waiting: ['بعدهم ما بدوا', (v) => v.pay && !v.left && v.waiting], left: ['غادروا', (v) => v.pay && v.left], only: ['بالضمان بس، بلا راتب فعلي', (v) => !v.pay],
+      },
+      card: (v) => v.pay ? {
+        cls: v.left ? '' : v.actual == null ? 'warn' : 'ok', amount: v.actual == null ? '؟' : fmt(v.actual),
+        sub: v.left ? `خرج ${show(v.left_date)}` : v.waiting ? `يبدأ ${show(v.hire_date)}` : v.hire_date ? `تعيين ${show(v.hire_date)}` : 'بلا تاريخ تعيين',
+        pill: v.actual == null ? pill('ناقص راتب', 'warn') : pill(v.worked ? v.worked.replace(/ \d+ يوم$/, '') : 'بلا مدة'),
+      } : { cls: '', amount: '—', sub: 'بالضمان بس', pill: pill('بلا راتب فعلي') },
+    },
+    promotions: {
+      rows: (s) => s.filter((v) => v.pay && !v.left).sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || byName(a, b)),
+      big: { key: 'due', label: 'مستحقين ترقية هسه', value: (r) => fmt(r.length) },
+      stats: ['year', 'nodate'], chips: ['all', 'next'], hideEmpty: true,
+      filters: {
+        all: ['الكل', () => true], due: ['مستحقين ترقية هسه', (v) => v.is_due],
+        year: ['خلال 12 شهر', (v) => !v.next && v.due && !v.is_due && v.due <= addYears(today(), 1)],
+        nodate: ['ناقص تاريخ', (v) => !v.due], next: ['ترقيتهم مسجلة', (v) => !!v.next],
+      },
+      card: (v) => ({
+        cls: v.is_due ? 'bad' : v.due || v.next ? 'ok' : 'warn', amount: v.actual == null ? '؟' : fmt(v.actual),
+        sub: v.before != null ? `جان ${fmt(v.before)}` : v.actual == null ? 'ناقص راتب' : 'الراتب هسه',
+        pill: v.next ? pill(`مسجلة ${show(v.next.date)}`, 'info') : !v.due ? pill('ناقص تاريخ التعيين', 'warn') : v.is_due ? pill(`مستحقة ${show(v.due)}`, 'bad') : pill(`تستحق ${show(v.due)}`, 'ok'),
+        bar: v.due && !v.next, raise: v.is_due,
+      }),
+    },
+  };
+  const barOf = (v) => { const i = el('i'); i.style.width = (v.progress * 100).toFixed(1) + '%'; return el('div', { className: 'bar' + (v.is_due ? ' full' : ''), role: 'img', 'aria-label': `${Math.round(v.progress * 100)}% من مدة الترقية` }, i); };
+
+  function render() {
+    const T = TABS[tab]; $('hr').dataset.tab = tab;
+    document.querySelectorAll('[data-go]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.go === tab)));
+    $('social-extra').hidden = tab !== 'social';
+    $('big-label').textContent = T.big.label;
+    if (!store.employees) return;
+    const rows = T.rows(staff()), pick = (k) => rows.filter(T.filters[k][1]);
+    $('big-num').textContent = T.big.value(pick(T.big.key));
+    const def = tab === 'salaries' ? 'all' : null, active = filter || def || 'all';
+    const stat = (k) => { const b = el('button', { type: 'button' }, el('b', {}, fmt(pick(k).length)), el('span', {}, T.filters[k][0])); b.dataset.filter = k; b.setAttribute('aria-pressed', String(filter === k)); return b; };
+    const chip = (k) => { const n = pick(k).length; if (k !== 'all' && !n && filter !== k) return null; const b = el('button', { type: 'button' }, T.filters[k][0], el('b', {}, fmt(n))); b.dataset.filter = k; b.setAttribute('aria-pressed', String(active === k)); return b; };
+    $('stats').replaceChildren(...T.stats.map(stat));
+    $('chips').replaceChildren(...T.chips.map(chip).filter(Boolean));
+    const list = pick(active);
+    $('list-title').textContent = active === 'all' ? 'كل الموظفين' : `${T.filters[active][0]} (${list.length})`;
+    $('cards').replaceChildren(...(list.length ? list.map((v) => {
+      const c = T.card(v), name = el('button', { type: 'button', className: 'name' }, v.name); name.dataset.open = v.id;
+      const card = el('article', { className: 'card ' + c.cls }, face(v), el('div', {}, name, el('div', { className: 'sub' }, c.sub), c.extra && el('div', { className: 'sub' }, c.extra)), el('div', { className: 'end' }, el('b', {}, c.amount), c.pill));
+      if (tab === 'promotions') { const f = el('div', { className: 'foot' }, el('span', { className: 'sub' }, countTxt(v.count)), c.bar && barOf(v)); if (c.raise) { const b = el('button', { type: 'button', className: 'btn main' }, '+ تسجيل ترقية'); b.dataset.raise = v.id; f.append(b); } card.append(f); }
+      return card;
+    }) : [el('p', { className: 'empty' }, 'ماكو أحد هنا.')]));
+    if (tab === 'social') renderExtra(rows);
+    if (profileId) renderProfile();
+  }
+
+  // ---------- المقارنة ورواتب الفترة (الضمان) ----------
+  const period = {};
+  function periodRows(from, to) {
     if (!isD(from) || !isD(to)) return [];
     if (from > to) [from, to] = [to, from];
-    const DAY = 86400000;
-    const t = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
-    const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
-    const n = (v) => (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v;
-    const t0 = t(from), t1 = Math.min(t(to), t0 + 366 * 30 * DAY);
-    return employees.filter((r) => isD(r.start) && n(r.salary) != null).map((r) => {
-      const steps = [[r.start, n(r.salary)], [r.promo1_date, n(r.salary1)], [r.promo2_date, n(r.salary2)],
-        ...(Array.isArray(r.promotions) ? r.promotions.map((p) => [p && p.date, n(p && p.salary)]) : [])]
-        .filter(([d, s]) => isD(d) && s != null).sort((a, b) => a[0] < b[0] ? -1 : 1);
-      const lo = Math.max(t0, t(r.start));
-      const leftEnd = isD(r.left_date) ? t(r.left_date) - DAY : Infinity;
-      const hi = Math.min(t1, leftEnd);
+    const t1 = Math.min(ms(to), ms(from) + 366 * 30 * DAY);
+    return (store.employees || []).filter((e) => e.entity && isD(e.start) && num(e.salary) != null).map((e) => {
+      const steps = [{ date: e.start, salary: num(e.salary) }, ...(e.promotions || []).map((p) => ({ date: p.date, salary: num(p.salary) }))].filter((s) => isD(s.date) && s.salary != null).sort(byDate);
+      const hi = Math.min(t1, isD(e.left_date) ? ms(e.left_date) - DAY : Infinity);
       let days = 0, total = 0;
-      for (let d = lo; d <= hi; d += DAY) {
-        const ds = iso(d);
-        let sal = null; for (const [sd, s] of steps) if (sd <= ds) sal = s;
+      for (let d = Math.max(ms(from), ms(e.start)); d <= hi; d += DAY) {
+        const t = new Date(d), ds = t.toISOString().slice(0, 10); let sal = null;
+        for (const s of steps) if (s.date <= ds) sal = s.salary;
         if (sal == null) continue;
-        const dt = new Date(d);
-        const dim = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
-        days += 1; total += sal / dim;
+        days += 1; total += sal / new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
       }
-      let service = null;
-      if (days > 0) {
-        const a = iso(lo), b = iso(hi + DAY);
-        const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number);
-        let months = (y2 - y1) * 12 + (m2 - m1); if (d2 < d1) months -= 1; months = Math.max(0, months);
-        const ay = y1 + Math.floor((m1 - 1 + months) / 12), am = (m1 - 1 + months) % 12;
-        const dimA = new Date(Date.UTC(ay, am + 1, 0)).getUTCDate();
-        const rest = Math.max(0, Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(ay, am, Math.min(d1, dimA))) / DAY));
-        service = Math.floor(months / 12) + ' سنة ' + (months % 12) + ' شهر ' + rest + ' يوم';
-      }
-      return {name: r.name, entity: r.entity, days, service, total: Math.round(total)};
-    }).filter((r) => r.days > 0);
+      return { name: e.name, entity: e.entity, days, total: Math.round(total) };
+    }).filter((r) => r.days > 0).sort((a, b) => b.total - a.total);
   }
-});
-
-dash.calc('period_sum', {
-  inputs: ['period_staff'],
-  title: 'إجمالي رواتب الفترة',
-  description: 'مجموع رواتب الفترة المختارة لكل جهة وللجميع، وعدد أيام الفترة.',
-  fn: (period_staff) => {
-    const p = dash.params();
-    const isD = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
-    let from = String(p.from || ''), to = String(p.to || '');
-    if (from > to) [from, to] = [to, from];
-    const t = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
-    const days = (isD(from) && isD(to)) ? Math.round((t(to) - t(from)) / 86400000) + 1 : 0;
-    const sum = (rs) => rs.reduce((s, r) => s + r.total, 0);
-    return [{entity: 'الكل', total: sum(period_staff), days},
-      ...['شركة', 'منظمة'].map((e) => ({entity: e, total: sum(period_staff.filter((r) => r.entity === e)), days}))];
-  }
-});
-
-;
-
-(function () {
-  const fmt = (v) => v == null ? '—' : d3.format(',')(v);
-  const ENT_COLOR = {'شركة': 0, 'منظمة': 1};
-  const colorOf = (e) => dash.colors[(ENT_COLOR[e] ?? 2) % dash.colors.length];
-  const entOf = (el) => { const p = el.closest('[data-entity]'); return p ? p.getAttribute('data-entity') : 'الكل'; };
-  const inEnt = (ent) => (r) => ent === 'الكل' || r.entity === ent;
-
-  document.querySelectorAll('.ssd [data-sw]').forEach((el) => { el.style.background = dash.colors[+el.getAttribute('data-sw')]; });
-
-  // Tabs
-  const PANELS = ['overview', 'company', 'org'];
-  const show = (id) => {
-    document.querySelectorAll('.ssd-tabs [data-tab]').forEach((b) => {
-      const on = b.getAttribute('data-tab') === id;
-      b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    document.querySelectorAll('.ssd .ssd-panel').forEach((s) => { s.hidden = s.id !== id; });
-  };
-  document.querySelectorAll('.ssd-tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
-    const id = b.getAttribute('data-tab'); show(id); dash.setLink(id);
-  }));
-  const h = (location.hash || '').slice(1);
-  if (PANELS.includes(h)) show(h);
-  let printShown = null;
-  window.addEventListener('beforeprint', () => {
-    if (printShown) return;
-    printShown = [...document.querySelectorAll('.ssd .ssd-panel')].filter((s) => !s.hidden).map((s) => s.id);
-    document.querySelectorAll('.ssd .ssd-panel').forEach((s) => { s.hidden = false; });
-  });
-  window.addEventListener('afterprint', () => { if (printShown) { show(printShown[0] || 'overview'); printShown = null; } });
-
-
-  // Add / edit form
-  const PATH = 'data/hr/employees';
-  const FIELDS = ['entity', 'name', 'ssn', 'start', 'salary', 'left_date', 'note'];
-  const NUMS = ['salary'];
-  let editingId = null;
-  const forms = () => [...document.querySelectorAll('.ssd #emp-form')];
-  const setHidden = (form, sel, v) => form.querySelectorAll(sel).forEach((e) => { e.hidden = v; });
-  const docQueue = [];
-  dash.draw('queued-docs', (ul) => {
-    if (!docQueue.length) { ul.replaceChildren(); return; }
-    ul.replaceChildren(...docQueue.map((d, i) => {
-      const li = document.createElement('li');
-      const ic = document.createElement('span'); ic.textContent = /pdf/.test(d.f.type || '') ? '📄' : '🖼️';
-      const t = document.createElement('b'); t.textContent = d.kind;
-      const m = document.createElement('span'); m.className = 'ssd-msg'; m.textContent = [d.title, d.f.name].filter(Boolean).join(' · ');
-      const x = document.createElement('button'); x.type = 'button'; x.className = 'ssd-btn small danger'; x.setAttribute('data-queue-del', String(i)); x.textContent = 'إزالة';
-      li.append(ic, t, m, x); return li;
+  const tr = (cells) => el('tr', {}, cells.map((c) => el('td', {}, c)));
+  const info = (pairs) => el('div', { className: 'grid' }, pairs.filter(Boolean).map(([k, v]) => el('div', {}, el('span', {}, k), el('b', {}, v))));
+  function renderExtra(rows) {
+    const year = today().slice(0, 4);
+    $('compare-rows').replaceChildren(...['شركة', 'منظمة', 'المجموع'].map((n) => {
+      const rs = n === 'المجموع' ? rows : rows.filter((v) => v.entity === n), cur = rs.filter((v) => v.current), paid = cur.filter((v) => v.current_salary != null), sum = paid.reduce((t, v) => t + v.current_salary, 0);
+      return tr([n, fmt(cur.length), fmt(sum), paid.length ? fmt(Math.round(sum / paid.length)) : '—', fmt(rs.filter((v) => String(v.start || '').slice(0, 4) === year).length), fmt(rs.filter((v) => v.left).length), fmt(cur.filter((v) => v.missing).length)]);
     }));
-  });
-  document.querySelectorAll('.ssd').forEach((root) => root.addEventListener('click', (ev) => {
-    const add = ev.target.closest('[data-act="queue-add"]');
-    if (add) {
-      const form = add.closest('form'); if (!form) return;
-      const file = form.elements['q_file'].files[0];
-      form.querySelectorAll('[data-q]').forEach((m) => { m.hidden = true; });
-      if (!file || file.size > 20 * 1024 * 1024) { form.querySelectorAll('[data-q="nofile"]').forEach((m) => { m.hidden = false; }); return; }
-      docQueue.push({f: file, kind: form.elements['q_kind'].value || 'أخرى', title: (form.elements['q_title'].value || '').trim() || null});
-      form.elements['q_file'].value = ''; form.elements['q_title'].value = '';
-      dash.draw('queued-docs'); return;
-    }
-    const del = ev.target.closest('[data-queue-del]');
-    if (del) { docQueue.splice(+del.getAttribute('data-queue-del'), 1); dash.draw('queued-docs'); }
-  }));
+    const list = periodRows(period.from, period.to), sum = (n) => fmt(list.filter((r) => !n || r.entity === n).reduce((t, r) => t + r.total, 0));
+    $('p-sums').replaceChildren(...info([['المجموع (دينار)', sum()], ['الشركة', sum('شركة')], ['المنظمة', sum('منظمة')]]).children);
+    $('p-rows').replaceChildren(...(list.length ? list.map((r) => tr([r.name, r.entity, fmt(r.days), fmt(r.total)])) : [tr(['ماكو رواتب بهاي الفترة.', '', '', ''])]));
+    for (const k of ['from', 'to']) if (document.activeElement !== $('p-' + k)) $('p-' + k).value = period[k];
+    document.querySelectorAll('[data-preset]').forEach((b) => { const [f, t] = preset(b.dataset.preset); b.setAttribute('aria-pressed', String(f === period.from && t === period.to)); });
+  }
+  function preset(k) {
+    const n = today(), Y = +n.slice(0, 4), M = +n.slice(5, 7) - 1;
+    return ({ 'this-month': () => [iso(Y, M, 1), iso(Y, M + 1, 0)], 'last-month': () => [iso(Y, M - 1, 1), iso(Y, M, 0)], 'last-3': () => [iso(Y, M - 2, 1), iso(Y, M + 1, 0)], 'last-6': () => [iso(Y, M - 5, 1), iso(Y, M + 1, 0)],
+      'this-year': () => [iso(Y, 0, 1), iso(Y, 11, 31)], 'last-year': () => [iso(Y - 1, 0, 1), iso(Y - 1, 11, 31)],
+      all: () => [(store.employees || []).map((e) => e.start).filter(isD).sort()[0] || iso(Y, 0, 1), n] })[k]();
+  }
 
-  const openForm = (row, ent) => {
-    editingId = row ? row.id : null;
-    forms().forEach((form) => {
-      FIELDS.forEach((f) => {
-        const el = form.elements['f_' + f]; if (!el) return;
-        let v = row ? row[f] : null;
-        if (f === 'entity' && !row) v = (ent && ent !== 'الكل') ? ent : 'شركة';
-        el.value = v == null ? '' : String(v);
-      });
-      setHidden(form, '.ssd-form-title-add', !!row); setHidden(form, '.ssd-form-title-edit', !row);
-      setHidden(form, '[data-act="delete"]', !row); setHidden(form, '[data-act="confirm-delete"]', true);
-      setHidden(form, '.ssd-form-err', true); setHidden(form, '.ssd-form-need', true);
-      setHidden(form, '.ssd-edit-only', !row); setHidden(form, '[data-fu]', true);
-      const ph = form.elements['f_photo']; if (ph) ph.value = '';
-      docQueue.length = 0; dash.draw('queued-docs');
-      ['q_title', 'q_file'].forEach((k) => { const el = form.elements[k]; if (el) el.value = ''; });
-      setHidden(form, '[data-q]', true);
-      form.hidden = false;
-      dash.draw('queued-docs');
-      form.scrollIntoView({behavior: 'smooth', block: 'start'});
-      const n = form.elements['f_name']; if (n) n.focus({preventScroll: true});
-    });
-  };
-  const closeForm = () => { editingId = null; forms().forEach((f) => { f.hidden = true; }); };
-  const readForm = (form) => {
-    const row = {};
-    FIELDS.forEach((f) => {
-      const el = form.elements['f_' + f]; const v = el ? el.value.trim() : '';
-      if (NUMS.includes(f)) row[f] = v === '' || isNaN(+v) ? null : +v;
-      else if (/date|start/.test(f)) row[f] = (v && el.validity.valid) ? v : null;
-      else row[f] = v === '' ? null : v;
-    });
-    return row;
-  };
+  // ---------- ملف الموظف ----------
+  const act = (name, text, cls, val) => { const b = el('button', { type: 'button', className: 'btn ' + (cls || '') }, text); b.dataset.act = name; if (val != null) b.dataset.val = val; return b; };
+  const logRow = (kind, i, date, text, note) => { const b = el('button', { type: 'button' }, el('span', { className: 'd' }, show(date)), el('span', {}, text), note && el('span', { className: 'd' }, note), el('span', { className: 'edit' }, 'تعديل')); b.dataset.act = 'log'; b.dataset.kind = kind; b.dataset.val = i; return el('li', {}, b); };
+  const newest = (a, b) => a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0; // الأحدث بالأعلى
+  const plain = (date, text) => el('li', {}, el('span', { className: 'd' }, show(date)), el('span', {}, text));
+  function renderProfile() {
+    const e = emp(profileId); if (!e) { $('profile').close(); return; }
+    const v = view(e), out = [];
+    const x = el('button', { type: 'button', className: 'x', 'aria-label': 'إغلاق' }, '✕'); x.dataset.close = '';
+    out.push(el('div', { className: 'sheet-head' }, face(v), el('h2', {}, v.name), act('edit', 'تعديل'), x));
+    if (notice) out.push(el('p', { className: 'msg good', role: 'status' }, notice));
+    if (v.note || v.left_date) out.push(info([v.left_date && ['تاريخ الخروج', show(v.left_date)], v.note && ['ملاحظة', v.note]]));
+
+    // كل تبويبة تعرض تفاصيلها بس: الضمان لحاله، والراتب الفعلي لحاله
+    if (tab !== 'social') if (v.pay) {
+      const hist = v.raises.map((r, i) => [r.date, logRow('raises', i, r.date, ['ترقية: ', ...change(r.from_salary, r.salary)], r.note)]).reverse().sort(newest).map((x) => x[1]);
+      if (v.hire_date) hist.push(plain(v.hire_date, 'التعيين' + (num(e.pay_salary) != null ? ': ' + fmt(e.pay_salary) : '')));
+      out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الراتب والترقيات'), act('raise', '+ تسجيل ترقية', 'main')),
+        info([['الراتب الفعلي', v.actual == null ? 'ناقص' : fmt(v.actual) + ' د.ع'], ['تاريخ التعيين', v.hire_date ? show(v.hire_date) : 'ناقص'], ['مدة العمل', v.worked || '—'], ['الترقيات المسجلة', fmt(v.count)],
+          !v.left && ['الترقية الجاية', v.next ? `مسجلة ${show(v.next.date)}` : !v.due ? 'ناقص التاريخ' : v.is_due ? `مستحقة من ${show(v.due)}` : show(v.due)]]),
+        !v.left && v.due && !v.next && el('div', { style: 'margin-top:12px;display:flex' }, barOf(v)),
+        el('ul', { className: 'log' }, hist.length ? hist : el('li', {}, 'بعد ماكو ترقيات مسجلة.'))));
+    } else out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الراتب والترقيات'), act('edit-pay', '+ راتبه الفعلي')), el('p', { className: 'empty' }, 'ما عنده راتب فعلي مسجل، فما يطلع بالرواتب والترقيات.')));
+
+    if (tab === 'social') if (v.reg) {
+      const hist = (e.promotions || []).map((p, i) => [String(p.date || ''), logRow('promotions', i, p.date, 'راتب الضمان: ' + fmt(num(p.salary)), p.note)]).reverse().sort(newest).map((x) => x[1]);
+      if (v.start) hist.push(plain(v.start, 'بداية الاحتساب' + (v.salary_start != null ? ': ' + fmt(v.salary_start) : '')));
+      out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الضمان'), act('ssd-raise', '+ تغيير راتب الضمان')),
+        info([['الحالة', v.status], ['الجهة', v.entity], ['رقم الضمان', v.ssn || 'ناقص'], ['راتب الضمان', v.current_salary == null ? 'ناقص' : fmt(v.current_salary) + ' د.ع'], ['تاريخ الاحتساب', v.start ? show(v.start) : 'ناقص'], ['مدة الخدمة', v.service || '—'],
+          v.current_salary != null && v.current_salary !== v.salary_start && v.salary_start != null && ['مجموع الزيادات', fmt(v.current_salary - v.salary_start) + ' د.ع']]),
+        el('ul', { className: 'log' }, hist)));
+    } else out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الضمان'), act('edit-reg', '+ تسجيله بالضمان')), el('p', { className: 'empty' }, 'ما مسجل بالضمان.')));
+
+    const docs = (store.docs || []).filter((d) => d.emp_id === e.id).sort((a, b) => String(b.uploaded_at || '').localeCompare(String(a.uploaded_at || '')));
+    out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'المستمسكات'), act('upload', '+ رفع مستمسك', 'main')),
+      docs.length ? el('div', { className: 'docs' }, docs.map((d) => {
+        const url = blobUrl(d.asset_id), img = /^image\//.test(d.content_type || '');
+        const inner = url && img ? el('img', { src: url, alt: '', loading: 'lazy' }) : /pdf/.test(d.content_type || '') ? 'PDF' : 'ملف';
+        const del = act('doc-del', asked === d.id ? 'تأكيد الحذف' : 'حذف', '', d.id); del.className = '';
+        return el('div', { className: 'doc' }, url ? el('a', { className: 'thumb', href: url, target: '_blank', rel: 'noopener', 'aria-label': 'فتح ' + (d.kind || 'المستمسك') }, inner) : el('div', { className: 'thumb' }, inner),
+          el('p', {}, d.kind || 'مستمسك', el('br'), el('small', {}, [d.title, show(String(d.uploaded_at || '').slice(0, 10))].filter(Boolean).join('، '))), del);
+      })) : el('p', { className: 'empty' }, 'بعد ماكو مستمسكات.')));
+    $('profile-body').replaceChildren(...out);
+  }
+  function openProfile(id) { profileId = id; asked = null; notice = ''; renderProfile(); if (!$('profile').open) $('profile').showModal(); $('profile').scrollTop = 0; }
+
+  // ---------- الحفظ ----------
   const getDb = async () => { const db = await claude.use('db'); if (!db) throw new Error('no db'); return db; };
-
-  document.querySelectorAll('.ssd').forEach((root) => root.addEventListener('click', (ev) => {
-    const add = ev.target.closest('[data-act="add"]');
-    if (add) { openForm(null, add.getAttribute('data-ent')); return; }
-    const ed = ev.target.closest('[data-edit]');
-    if (ed) {
-      const id = ed.getAttribute('data-edit');
-      const src = dash.data('employees');
-      const row = (src.status === 'ok' && Array.isArray(src.data)) ? src.data.find((r) => r.id === id) : null;
-      if (row) openForm(row);
-    }
-  }));
-
-  forms().forEach((form) => {
-    form.addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const row = readForm(form);
-      if (!row.name) { setHidden(form, '.ssd-form-need', false); return; }
-      setHidden(form, '.ssd-form-need', true);
-      const photo = form.elements['f_photo'] && form.elements['f_photo'].files[0];
-      const docs = docQueue.slice();
-      const pendingFile = form.elements['q_file'] && form.elements['q_file'].files[0];
-      if (pendingFile) docs.push({f: pendingFile, kind: form.elements['q_kind'].value || 'أخرى', title: (form.elements['q_title'].value || '').trim() || null});
-      const MAX = 20 * 1024 * 1024;
-      let failed = 0;
-      setHidden(form, '[data-fu]', true);
-      if (photo || docs.length) setHidden(form, '[data-fu="busy"]', false);
-      try {
-        const db = await getDb();
-        const assets = (photo || docs.length) ? await claude.use('assets') : null;
-        const id = editingId || ('e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
-        if (editingId) {
-          const prev = empRow(editingId) || {};
-          if (Array.isArray(prev.promotions)) row.promotions = prev.promotions;
-          if (prev.photo_asset) row.photo_asset = prev.photo_asset;
-        } else {
-          row.left_date = null;
-        }
-        if (photo) {
-          if (assets && photo.size <= MAX) { try { const up = await assets.upload(photo); row.photo_asset = up.id; } catch (e) { failed++; } }
-          else failed++;
-        }
-        await db.doc(PATH + '/' + id).set(row);
-        for (const {f, kind, title} of docs) {
-          if (!assets || f.size > MAX) { failed++; continue; }
-          try {
-            const up = await assets.upload(f);
-            await db.collection('data/hr/docs').add({emp_id: id, kind, title: title || null, file_name: f.name || null, content_type: up.contentType || f.type || null, size: up.sizeBytes || f.size || null, asset_id: up.id, uploaded_at: new Date().toISOString()});
-          } catch (e) { failed++; }
-        }
-        setHidden(form, '.ssd-form-err', true); setHidden(form, '[data-fu]', true);
-        docQueue.length = 0; dash.draw('queued-docs');
-        if (failed) { setHidden(form, '[data-fu="partial"]', false); editingId = id; return; }
-        closeForm();
-      } catch (e) { setHidden(form, '[data-fu]', true); setHidden(form, '.ssd-form-err', false); }
-    });
-    form.querySelectorAll('[data-act="cancel"]').forEach((b) => b.addEventListener('click', closeForm));
-    form.querySelectorAll('[data-act="delete"]').forEach((b) => b.addEventListener('click', () => { setHidden(form, '[data-act="confirm-delete"]', false); }));
-    form.querySelectorAll('[data-act="confirm-delete"]').forEach((b) => b.addEventListener('click', async () => {
-      if (!editingId) return;
-      try { const db = await getDb(); await db.doc(PATH + '/' + editingId).delete(); closeForm(); }
-      catch (e) { setHidden(form, '.ssd-form-err', false); }
-    }));
-  });
-
-  // Period filter
-  (function () {
-    const pad = (x) => String(x).padStart(2, '0');
-    const iso = (y, m, d) => { const dt = new Date(Date.UTC(y, m, d)); return dt.getUTCFullYear() + '-' + pad(dt.getUTCMonth() + 1) + '-' + pad(dt.getUTCDate()); };
-    const now = new Date(); const Y = now.getFullYear(), M = now.getMonth(), D = now.getDate();
-    const today = iso(Y, M, D);
-    const isD = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
-    const presets = {
-      'this-month': () => [iso(Y, M, 1), iso(Y, M + 1, 0)],
-      'last-month': () => [iso(Y, M - 1, 1), iso(Y, M, 0)],
-      'last-3': () => [iso(Y, M - 2, 1), iso(Y, M + 1, 0)],
-      'last-6': () => [iso(Y, M - 5, 1), iso(Y, M + 1, 0)],
-      'this-year': () => [iso(Y, 0, 1), iso(Y, 11, 31)],
-      'last-year': () => [iso(Y - 1, 0, 1), iso(Y - 1, 11, 31)],
-      'all': () => {
-        const src = dash.data('employees');
-        const starts = (src.status === 'ok' && Array.isArray(src.data) ? src.data : []).map((r) => r.start).filter(isD).sort();
-        return [starts[0] || iso(Y, 0, 1), today];
-      }
-    };
-    const p = dash.params();
-    if (!isD(p.from) || !isD(p.to)) dash.setParams({from: iso(Y, 0, 1), to: iso(Y, 11, 31)});
-    const sync = () => {
-      const q = dash.params();
-      document.querySelectorAll('.ssd [data-period]').forEach((el) => {
-        if (document.activeElement === el) return;
-        el.value = String(q[el.getAttribute('data-period')] || '');
-      });
-      document.querySelectorAll('.ssd [data-preset]').forEach((b) => {
-        const k = b.getAttribute('data-preset'); if (k === 'all') { b.classList.remove('on'); return; }
-        const [f, t] = presets[k](); b.classList.toggle('on', q.from === f && q.to === t);
-      });
-    };
-    sync();
-    dash.onData(sync);
-    document.querySelectorAll('.ssd [data-period]').forEach((el) => {
-      el.addEventListener('change', () => {
-        if (el.value && el.validity.valid) dash.setParams({[el.getAttribute('data-period')]: el.value});
-      });
-      el.addEventListener('blur', sync);
-    });
-    document.querySelectorAll('.ssd [data-preset]').forEach((b) => b.addEventListener('click', () => {
-      const [from, to] = presets[b.getAttribute('data-preset')]();
-      dash.setParams({from, to});
-      sync();
-    }));
-  })();
-
-  dash.draw('p-total', (el) => {
-    const s = dash.data('period_sum');
-    if (s.status === 'loading') { el.textContent = '—'; return; }
-    el.classList.remove('dash-skeleton');
-    const r = s.status === 'ok' && Array.isArray(s.data) ? s.data.find((d) => d.entity === el.getAttribute('data-ent')) : null;
-    el.textContent = r ? fmt(r.total) : '—';
-  });
-  dash.draw('p-months', (el) => {
-    const s = dash.data('period_sum');
-    const r = s.status === 'ok' && Array.isArray(s.data) ? s.data.find((d) => d.entity === 'الكل') : null;
-    el.textContent = r ? fmt(r.days) : '—';
-  });
-  dash.draw('period-rows', (tbody) => {
-    const s = dash.data('period_staff');
-    if (s.status === 'loading') { tbody.replaceChildren(); return; }
-    tbody.classList.remove('dash-skeleton');
-    if (s.status !== 'ok' || !Array.isArray(s.data)) { failRow(tbody, 4, s.status === 'error' ? 'تعذّر تحميل البيانات.' : '—'); return; }
-    if (!s.data.length) { failRow(tbody, 4, 'لا توجد رواتب في هذه الفترة.'); return; }
-    const rows = s.data.slice().sort((a, b) => b.total - a.total);
-    const st = dash.data('staff');
-    const svc = new Map((st.status === 'ok' && Array.isArray(st.data) ? st.data : []).map((x) => [x.name, x.service]));
-    tbody.replaceChildren(...rows.map((r) => {
-      const tr = document.createElement('tr');
-      [r.name, r.entity, svc.get(r.name) || '—', fmt(r.total)].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
-      return tr;
-    }));
-  });
-
-  // KPI cards open a list
-  const detailKind = {};
-  const DETAIL_FILTERS = {
-    current: (r) => r.status !== 'غادر' && r.status !== 'سيتم الاحتساب قريباً',
-    new: (r) => r.start && r.start.slice(0, 4) === String(new Date().getFullYear()),
-    left: (r) => r.status === 'غادر',
-    missing: (r) => r.status === 'بيانات ناقصة'
-  };
-  const openDetail = (panel, kind) => {
-    const same = detailKind[panel.id] === kind;
-    detailKind[panel.id] = same ? null : kind;
-    const k = detailKind[panel.id];
-    panel.querySelectorAll('[data-detail]').forEach((c) => { const on = !!k && c.getAttribute('data-detail') === k; c.classList.toggle('sel', on); c.setAttribute('aria-expanded', on ? 'true' : 'false'); });
-    panel.querySelectorAll('[data-detail-box]').forEach((b) => { b.hidden = !k; });
-    panel.querySelectorAll('[data-detail-title]').forEach((h) => { h.hidden = h.getAttribute('data-detail-title') !== k; });
-    if (k) { dash.draw('detail-rows'); panel.querySelectorAll('[data-detail-box]').forEach((b) => b.scrollIntoView({behavior: 'smooth', block: 'nearest'})); }
-  };
-  document.querySelectorAll('.ssd').forEach((root) => {
-    root.addEventListener('click', (ev) => {
-      const close = ev.target.closest('[data-detail-close]');
-      const panel = ev.target.closest('.ssd-panel'); if (!panel) return;
-      if (close) { if (detailKind[panel.id]) openDetail(panel, detailKind[panel.id]); return; }
-      const card = ev.target.closest('[data-detail]');
-      if (card) openDetail(panel, card.getAttribute('data-detail'));
-    });
-    root.addEventListener('keydown', (ev) => {
-      const card = ev.target.closest && ev.target.closest('[data-detail]');
-      if (card && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); const panel = card.closest('.ssd-panel'); if (panel) openDetail(panel, card.getAttribute('data-detail')); }
-    });
-  });
-  dash.draw('detail-rows', (tbody) => {
-    const panel = tbody.closest('.ssd-panel');
-    const kind = panel ? detailKind[panel.id] : null;
-    const s = dash.data('staff');
-    if (!kind) { tbody.replaceChildren(); return; }
-    if (s.status === 'loading') { tbody.replaceChildren(); return; }
-    if (s.status !== 'ok' || !Array.isArray(s.data)) { failRow(tbody, 8, s.status === 'error' ? 'تعذّر تحميل البيانات.' : '—'); return; }
-    const rows = s.data.filter(inEnt(entOf(tbody))).filter(DETAIL_FILTERS[kind]).sort((a, b) => (b.start || '').localeCompare(a.start || '') || a.name.localeCompare(b.name, 'ar'));
-    if (!rows.length) { failRow(tbody, 8, 'لا يوجد أحد.'); return; }
-    tbody.replaceChildren(...rows.map((r) => {
-      const tr = document.createElement('tr');
-      const add = (v, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; if (v instanceof Node) td.appendChild(v); else td.textContent = v; tr.appendChild(td); };
-      add(nameBtn(r)); add(r.entity); add(r.start || '—'); add(fmt(r.current_salary)); add(r.service || '—');
-      const pill = document.createElement('span');
-      pill.className = 'ssd-pill ' + (r.status === 'نشط' ? 'ok' : r.status === 'غادر' ? 'left' : r.status === 'سيتم الاحتساب قريباً' ? 'soon' : 'miss');
-      pill.textContent = r.status; add(pill);
-      const info = r.status === 'غادر' ? ('تاريخ الخروج: ' + (r.left_date || '—')) : r.status === 'سيتم الاحتساب قريباً' ? ('يبدأ الاحتساب: ' + r.start) : r.left_date ? ('يغادر بتاريخ: ' + r.left_date) : r.missing ? ('ينقصه: ' + r.missing) : (r.note || '');
-      add(info, 'ssd-note');
-      add(editBtn(r.id));
-      return tr;
-    }));
-  });
-
-  // Employee profile
-  let profileId = null;
-  let pendingPromoDel = null;
-  const pendingDocDel = new Set();
-  const profiles = () => [...document.querySelectorAll('.ssd #emp-profile')];
-  const openProfile = (id) => {
-    profileId = id; pendingDocDel.clear(); pendingPromoDel = null;
-    document.querySelectorAll('.ssd form[data-promo]').forEach((f) => { f.reset(); f.querySelectorAll('[data-pr]').forEach((m) => { m.hidden = true; }); });
-    document.querySelectorAll('.ssd [data-promo-modal]').forEach((m) => { m.hidden = true; });
-    document.querySelectorAll('.ssd [data-pr-done]').forEach((m) => { m.hidden = true; });
-    document.querySelectorAll('.ssd [data-upload-modal], .ssd [data-up-done]').forEach((m) => { m.hidden = true; });
-    profiles().forEach((p) => {
-      p.hidden = false;
-      p.querySelectorAll('[data-up]').forEach((m) => { m.hidden = true; });
-      p.querySelectorAll('form[data-upload]').forEach((f) => f.reset());
-      ['profile-photo', 'profile-head', 'profile-info', 'profile-history', 'profile-docs'].forEach((n) => dash.draw(n));
-      p.scrollIntoView({behavior: 'smooth', block: 'start'});
-    });
-  };
-  const closeProfile = () => { profileId = null; profiles().forEach((p) => { p.hidden = true; }); };
-  const empRow = (id) => { const s = dash.data('employees'); return (s.status === 'ok' && Array.isArray(s.data)) ? s.data.find((r) => r.id === id) : null; };
-  const staffRow = (id) => { const s = dash.data('staff'); return (s.status === 'ok' && Array.isArray(s.data)) ? s.data.find((r) => r.id === id) : null; };
-
-  document.querySelectorAll('.ssd').forEach((root) => root.addEventListener('click', async (ev) => {
-    const nb = ev.target.closest('[data-profile]');
-    if (nb) { openProfile(nb.getAttribute('data-profile')); return; }
-    if (ev.target.closest('[data-act="profile-close"]')) { closeProfile(); return; }
-    if (ev.target.closest('[data-act="profile-edit"]')) { const r = empRow(profileId); if (r) openForm(r); return; }
-    if (ev.target.closest('[data-act="promo-open"]')) {
-      document.querySelectorAll('.ssd [data-pr-done]').forEach((m) => { m.hidden = true; });
-      document.querySelectorAll('.ssd [data-promo-modal]').forEach((m) => {
-        m.hidden = false;
-        m.querySelectorAll('form').forEach((f) => { f.reset(); f.querySelectorAll('[data-pr]').forEach((x) => { x.hidden = true; }); const d = f.elements['pr_date']; if (d) d.focus({preventScroll: true}); });
-        const p = m.closest('.ssd-profile'); if (p) p.scrollIntoView({behavior: 'smooth', block: 'start'});
-      });
-      return;
-    }
-    if (ev.target.closest('[data-act="promo-cancel"]') || (ev.target.matches && ev.target.matches('[data-promo-modal]'))) {
-      document.querySelectorAll('.ssd [data-promo-modal]').forEach((m) => { m.hidden = true; }); return;
-    }
-    if (ev.target.closest('[data-act="upload-open"]')) {
-      document.querySelectorAll('.ssd [data-up-done]').forEach((m) => { m.hidden = true; });
-      document.querySelectorAll('.ssd [data-upload-modal]').forEach((m) => {
-        m.hidden = false;
-        m.querySelectorAll('form').forEach((f) => { f.reset(); f.querySelectorAll('[data-up]').forEach((x) => { x.hidden = true; }); });
-        const p = m.closest('.ssd-profile'); if (p) p.scrollIntoView({behavior: 'smooth', block: 'start'});
-      });
-      return;
-    }
-    if (ev.target.closest('[data-act="upload-cancel"]') || (ev.target.matches && ev.target.matches('[data-upload-modal]'))) {
-      document.querySelectorAll('.ssd [data-upload-modal]').forEach((m) => { m.hidden = true; }); return;
-    }
-    const pdel = ev.target.closest('[data-promo-del]');
-    if (pdel) { pendingPromoDel = +pdel.getAttribute('data-promo-del'); dash.draw('profile-history'); return; }
-    const pconf = ev.target.closest('[data-promo-confirm]');
-    if (pconf) {
-      const idx = +pconf.getAttribute('data-promo-confirm');
-      const e = empRow(profileId);
-      if (e && Array.isArray(e.promotions)) {
-        const promotions = e.promotions.filter((_, i) => i !== idx);
-        try { const db = await getDb(); const {id, ...rest} = e; await db.doc(PATH + '/' + profileId).set({...rest, promotions}); } catch (err) {}
-      }
-      pendingPromoDel = null; dash.draw('profile-history'); return;
-    }
-    const del = ev.target.closest('[data-doc-del]');
-    if (del) { pendingDocDel.add(del.getAttribute('data-doc-del')); dash.draw('profile-docs'); return; }
-    const cancel = ev.target.closest('[data-doc-cancel]');
-    if (cancel) { pendingDocDel.delete(cancel.getAttribute('data-doc-cancel')); dash.draw('profile-docs'); return; }
-    const conf = ev.target.closest('[data-doc-confirm]');
-    if (conf) {
-      const docId = conf.getAttribute('data-doc-confirm');
-      const s = dash.data('docs');
-      const d = (s.status === 'ok' && Array.isArray(s.data)) ? s.data.find((x) => x.id === docId) : null;
-      try {
-        const db = await getDb();
-        await db.doc('data/hr/docs/' + docId).delete();
-        if (d && d.asset_id) { const assets = await claude.use('assets'); if (assets) { try { await assets.delete(d.asset_id); } catch (e) {} } }
-        pendingDocDel.delete(docId);
-      } catch (e) {
-        profiles().forEach((p) => p.querySelectorAll('[data-up="err"]').forEach((m) => { m.hidden = false; }));
-      }
-      dash.draw('profile-docs');
-    }
-  }));
-
-  document.querySelectorAll('.ssd form[data-promo]').forEach((form) => form.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const show = (k) => form.querySelectorAll('[data-pr]').forEach((m) => { m.hidden = m.getAttribute('data-pr') !== k; });
-    const dEl = form.elements['pr_date'], sEl = form.elements['pr_salary'];
-    const date = dEl.value && dEl.validity.valid ? dEl.value : null;
-    const salary = sEl.value !== '' && !isNaN(+sEl.value) ? +sEl.value : null;
-    if (!profileId || !date || salary == null) { show('need'); return; }
-    const e = empRow(profileId); if (!e) { show('err'); return; }
-    const note = (form.elements['pr_note'].value || '').trim() || null;
-    const promotions = [...(Array.isArray(e.promotions) ? e.promotions : []), {date, salary, note}].sort((a, b) => a.date < b.date ? -1 : 1);
-    try {
-      const db = await getDb(); const {id, ...rest} = e;
-      await db.doc(PATH + '/' + profileId).set({...rest, promotions});
-      form.reset(); show(null);
-      document.querySelectorAll('.ssd [data-promo-modal]').forEach((m) => { m.hidden = true; });
-      document.querySelectorAll('.ssd [data-pr-done]').forEach((m) => { m.hidden = false; });
-    } catch (err) { show('err'); }
-  }));
-  document.querySelectorAll('.ssd').forEach((root) => root.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') document.querySelectorAll('.ssd [data-promo-modal], .ssd [data-upload-modal]').forEach((m) => { m.hidden = true; });
-  }));
-
-  document.querySelectorAll('.ssd form[data-upload]').forEach((form) => form.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const show = (k) => form.querySelectorAll('[data-up]').forEach((m) => { m.hidden = m.getAttribute('data-up') !== k; });
-    const file = form.elements['u_file'] && form.elements['u_file'].files && form.elements['u_file'].files[0];
-    if (!profileId) return;
-    if (!file) { show('nofile'); return; }
-    if (file.size > 20 * 1024 * 1024) { show('nofile'); return; }
-    show('busy');
-    try {
-      const assets = await claude.use('assets');
-      if (!assets) { show('noassets'); return; }
-      const up = await assets.upload(file);
-      const db = await getDb();
-      await db.collection('data/hr/docs').add({
-        emp_id: profileId,
-        kind: form.elements['u_kind'].value || 'أخرى',
-        title: (form.elements['u_title'].value || '').trim() || null,
-        file_name: file.name || null,
-        content_type: up.contentType || file.type || null,
-        size: up.sizeBytes || file.size || null,
-        asset_id: up.id,
-        uploaded_at: new Date().toISOString()
-      });
-      if (form.elements['u_kind'].value === 'صورة شخصية' && /^image\//.test(up.contentType || file.type || '')) {
-        const e = empRow(profileId);
-        if (e) { const {id, ...rest} = e; await db.doc('data/hr/employees/' + profileId).set({...rest, photo_asset: up.id}); }
-      }
-      form.reset(); show(null);
-      document.querySelectorAll('.ssd [data-upload-modal]').forEach((m) => { m.hidden = true; });
-      document.querySelectorAll('.ssd [data-up-done]').forEach((m) => { m.hidden = false; });
-    } catch (e) { show('err'); }
-  }));
-
-  dash.draw('profile-photo', (el) => {
-    const e = profileId ? empRow(profileId) : null;
-    const id = e && /^[A-Za-z0-9_-]+$/.test(String(e.photo_asset || '')) ? e.photo_asset : null;
-    if (id) { const img = document.createElement('img'); img.src = '/_blob/' + id; img.alt = ''; el.replaceChildren(img); }
-    else el.replaceChildren(document.createTextNode('👤'));
-  });
-
-  dash.draw('profile-head', (el) => {
-    const r = profileId ? staffRow(profileId) : null;
-    if (!r) { el.textContent = '—'; return; }
-    const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = r.name;
-    const sub = document.createElement('div'); sub.className = 'sub';
-    const ent = document.createElement('span'); ent.textContent = r.entity || '—';
-    const pill = document.createElement('span'); pill.className = 'ssd-pill ' + (r.status === 'نشط' ? 'ok' : r.status === 'غادر' ? 'left' : r.status === 'سيتم الاحتساب قريباً' ? 'soon' : 'miss'); pill.textContent = r.status;
-    sub.append(ent, pill); el.replaceChildren(nm, sub);
-  });
-
-  dash.draw('profile-info', (el) => {
-    const r = profileId ? staffRow(profileId) : null; const e = profileId ? empRow(profileId) : null;
-    if (!r || !e) { el.replaceChildren(); return; }
-    const items = [
-      ['رقم الضمان', e.ssn || '—'], ['الجهة', r.entity || '—'], ['تاريخ الاحتساب', r.start || '—'], ['مدة الخدمة', r.service || '—'],
-      ['الراتب عند البدء', r.salary_start != null ? fmt(r.salary_start) + ' د.ع' : '—'], ['الراتب الحالي', r.current_salary != null ? fmt(r.current_salary) + ' د.ع' : '—'],
-      ['مجموع الزيادات', r.raise ? '+' + fmt(r.raise) + ' د.ع' : '—'], ['الحالة', r.status]
-    ];
-    if (r.left_date || r.status === 'غادر') items.push(['تاريخ الخروج', r.left_date || '—']);
-    if (r.missing) items.push(['ينقصه', r.missing]);
-    if (r.note) items.push(['ملاحظة', r.note]);
-    el.replaceChildren(...items.map(([k, v]) => { const d = document.createElement('div'); d.className = 'it'; const a = document.createElement('div'); a.className = 'k'; a.textContent = k; const b = document.createElement('div'); b.className = 'v'; b.textContent = v; d.append(a, b); return d; }));
-  });
-
-  dash.draw('profile-history', (el) => {
-    const e = profileId ? empRow(profileId) : null;
-    if (!e) { el.replaceChildren(); return; }
-    const n = (v) => (v === null || v === undefined || v === '' || isNaN(+v)) ? null : +v;
-    const ev = [];
-    if (e.start) ev.push([e.start, 'بداية الاحتساب', n(e.salary)]);
-    if (e.promo1_date && n(e.salary1) != null) ev.push([e.promo1_date, 'ترقية', n(e.salary1)]);
-    if (e.promo2_date && n(e.salary2) != null) ev.push([e.promo2_date, 'ترقية', n(e.salary2)]);
-    (Array.isArray(e.promotions) ? e.promotions : []).forEach((p, i) => { if (p && p.date) ev.push([p.date, 'ترقية', n(p.salary), i, p.note]); });
-    if (/^\d{4}-\d{2}-\d{2}$/.test(String(e.left_date || ''))) ev.push([e.left_date, 'خروج من التعيين', null]);
-    ev.sort((a, b) => (a[0] || '9') < (b[0] || '9') ? -1 : 1);
-    if (!ev.length) { const li = document.createElement('li'); li.className = 'ssd-msg'; li.textContent = 'لا توجد تواريخ مسجلة بعد.'; el.replaceChildren(li); return; }
-    el.replaceChildren(...ev.map(([d, what, sal, idx, note]) => {
-      const li = document.createElement('li');
-      const dd = document.createElement('div'); dd.className = 'd'; dd.textContent = d || '—';
-      const w = document.createElement('div'); w.textContent = what + (sal != null ? ': ' + fmt(sal) + ' د.ع' : '') + (note ? ' (' + note + ')' : '');
-      li.append(dd, w);
-      return li;
-    }));
-  });
-
-  dash.draw('profile-docs', (el) => {
-    if (!profileId) { el.replaceChildren(); return; }
-    const s = dash.data('docs');
-    const msg = (t) => { const li = document.createElement('li'); li.className = 'ssd-msg'; li.style.border = '0'; li.textContent = t; el.replaceChildren(li); };
-    if (s.status === 'loading') { msg('جاري التحميل…'); return; }
-    if (s.status !== 'ok' || !Array.isArray(s.data)) { msg(s.status === 'error' ? 'تعذّر تحميل المستمسكات.' : '—'); return; }
-    const docs = s.data.filter((d) => d.emp_id === profileId).sort((a, b) => String(b.uploaded_at || '').localeCompare(String(a.uploaded_at || '')));
-    if (!docs.length) { msg('لا توجد مستمسكات بعد. ارفعي أول مستمسك من زر «+ رفع مستمسك» بالأعلى.'); return; }
-    el.replaceChildren(...docs.map((d) => {
-      const li = document.createElement('li');
-      const url = /^[A-Za-z0-9_-]+$/.test(String(d.asset_id || '')) ? '/_blob/' + d.asset_id : null;
-      const isImg = /^image\//.test(String(d.content_type || ''));
-      const th = document.createElement('div'); th.className = 'thumb';
-      if (url && isImg) { const img = document.createElement('img'); img.src = url; img.alt = d.kind || ''; img.loading = 'lazy'; th.appendChild(img); }
-      else th.textContent = /pdf/.test(String(d.content_type || '')) ? '📄' : '📎';
-      const t = document.createElement('div'); t.className = 't'; t.textContent = d.kind || 'مستمسك';
-      const m = document.createElement('div'); m.className = 'm';
-      const size = d.size ? (d.size > 1048576 ? (d.size / 1048576).toFixed(1) + ' م.ب' : Math.max(1, Math.round(d.size / 1024)) + ' ك.ب') : '';
-      m.textContent = [d.title, String(d.uploaded_at || '').slice(0, 10), size].filter(Boolean).join(' · ');
-      const acts = document.createElement('div'); acts.className = 'acts';
-      if (url) { const a = document.createElement('a'); a.className = 'ssd-btn small'; a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'فتح'; acts.appendChild(a); }
-      const mk = (txt, attr, cls) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ssd-btn small' + (cls ? ' ' + cls : ''); b.setAttribute(attr, d.id); b.textContent = txt; return b; };
-      if (pendingDocDel.has(d.id)) acts.append(mk('تأكيد الحذف', 'data-doc-confirm', 'danger'), mk('تراجع', 'data-doc-cancel'));
-      else acts.append(mk('حذف', 'data-doc-del', 'danger'));
-      li.append(th, t, m, acts); return li;
-    }));
-  });
-
-  const kpi = (name, field) => dash.draw(name, (el) => {
-    const s = dash.data('summary');
-    if (s.status === 'loading') { el.textContent = '—'; return; }
-    el.classList.remove('dash-skeleton');
-    const ent = entOf(el);
-    const r = s.status === 'ok' && Array.isArray(s.data) ? s.data.find((d) => d.entity === ent) : null;
-    el.textContent = r ? fmt(r[field]) : '—';
-  });
-  // الموظفون الحاليون: كم بالشركة وكم بالمنظمة، مع شريط نسبة صغير
-  dash.draw('k-head-split', (el) => {
-    const s = dash.data('summary');
-    if (s.status !== 'ok' || !Array.isArray(s.data)) { el.replaceChildren(); return; }
-    const get = (e) => { const r = s.data.find((d) => d.entity === e); return r ? (r.headcount || 0) : 0; };
-    const parts = [['الشركة', get('شركة'), 'co'], ['المنظمة', get('منظمة'), 'org']];
-    const total = parts[0][1] + parts[1][1];
-    const bar = document.createElement('div'); bar.className = 'bar';
-    parts.forEach(([, n, cls]) => { const seg = document.createElement('span'); seg.className = cls; seg.style.width = (total ? (n / total) * 100 : 50) + '%'; bar.appendChild(seg); });
-    const row = document.createElement('div'); row.className = 'row';
-    parts.forEach(([label, n, cls]) => {
-      const chip = document.createElement('span'); chip.className = 'chip ' + cls;
-      const dot = document.createElement('i'); dot.setAttribute('aria-hidden', 'true');
-      const t = document.createElement('span'); t.textContent = label;
-      const b = document.createElement('b'); b.textContent = fmt(n);
-      chip.append(dot, t, b); row.appendChild(chip);
-    });
-    el.replaceChildren(bar, row);
-  });
-  kpi('k-head', 'headcount'); kpi('k-pay', 'payroll'); kpi('k-avg', 'avg_salary'); kpi('k-new', 'new_this_year'); kpi('k-left', 'left'); kpi('k-miss', 'incomplete');
-
-  const nameBtn = (r) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ssd-namebtn'; b.setAttribute('data-profile', r.id); b.textContent = r.name; return b; };
-  const editBtn = (id) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ssd-btn small'; b.setAttribute('data-edit', id); b.textContent = 'تعديل'; return b; };
-
-  const failRow = (tbody, cols, msg) => {
-    const tr = document.createElement('tr'); const td = document.createElement('td');
-    td.colSpan = cols; td.className = 'ssd-msg'; td.textContent = msg; tr.appendChild(td); tbody.replaceChildren(tr);
-  };
-
-  dash.draw('entity-rows', (tbody) => {
-    const s = dash.data('summary');
-    if (s.status === 'loading') { tbody.replaceChildren(); return; }
-    tbody.classList.remove('dash-skeleton');
-    if (s.status !== 'ok' || !Array.isArray(s.data)) { failRow(tbody, 7, s.status === 'error' ? 'تعذّر تحميل البيانات.' : '—'); return; }
-    const ORDER = {'شركة': 0, 'منظمة': 1, 'الكل': 2};
-    tbody.replaceChildren(...s.data.slice().sort((a, b) => (ORDER[a.entity] ?? 1.5) - (ORDER[b.entity] ?? 1.5)).map((r) => {
-      const tr = document.createElement('tr');
-      [r.entity, fmt(r.headcount), fmt(r.payroll), fmt(r.avg_salary), fmt(r.new_this_year), fmt(r.left), fmt(r.incomplete)].forEach((v) => {
-        const td = document.createElement('td'); td.textContent = v;
-        if (r.entity === 'الكل') td.style.fontWeight = 'var(--cds-font-weight-medium)';
-        tr.appendChild(td);
-      });
-      return tr;
-    }));
-  });
-
-  dash.draw('staff-rows', (tbody) => {
-    const s = dash.data('staff');
-    if (s.status === 'loading') { tbody.replaceChildren(); return; }
-    tbody.classList.remove('dash-skeleton');
-    if (s.status !== 'ok' || !Array.isArray(s.data)) { failRow(tbody, 9, s.status === 'error' ? 'تعذّر تحميل البيانات.' : '—'); return; }
-    const order = {'نشط': 0, 'بيانات ناقصة': 1, 'سيتم الاحتساب قريباً': 2, 'غادر': 3};
-    const rows = s.data.filter(inEnt(entOf(tbody))).sort((a, b) => (b.start || '').localeCompare(a.start || '') || a.name.localeCompare(b.name, 'ar'));
-    if (!rows.length) { failRow(tbody, 9, 'لا يوجد موظفون بعد. اضغطي «إضافة موظف» لإضافة أول موظف.'); return; }
-    tbody.replaceChildren(...rows.map((r) => {
-      const tr = document.createElement('tr');
-      const add = (v, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; if (v instanceof Node) td.appendChild(v); else td.textContent = v; tr.appendChild(td); };
-      add(nameBtn(r)); add(r.start || '—'); add(fmt(r.salary_start)); add(fmt(r.current_salary));
-      add(r.raise ? '+' + fmt(r.raise) : (r.raise === 0 ? '0' : '—'));
-      add(r.service || '—');
-      const pill = document.createElement('span');
-      pill.className = 'ssd-pill ' + (r.status === 'نشط' ? 'ok' : r.status === 'غادر' ? 'left' : r.status === 'سيتم الاحتساب قريباً' ? 'soon' : 'miss');
-      pill.textContent = r.status; add(pill);
-      add(r.note || '', 'ssd-note');
-      add(editBtn(r.id));
-      tr.setAttribute('data-key', r.name);
-      return tr;
-    }));
-  });
-
-  dash.draw('missing', (ul) => {
-    const s = dash.data('staff');
-    if (s.status === 'loading') { ul.replaceChildren(); return; }
-    if (s.status !== 'ok' || !Array.isArray(s.data)) { const li = document.createElement('li'); li.className = 'ssd-msg'; li.textContent = s.status === 'error' ? 'تعذّر تحميل البيانات.' : '—'; ul.replaceChildren(li); return; }
-    const ent = entOf(ul);
-    const rows = s.data.filter(inEnt(ent)).filter((r) => r.missing && r.status !== 'غادر');
-    if (!rows.length) { const li = document.createElement('li'); li.className = 'ssd-msg'; li.textContent = 'كل السجلات مكتملة.'; ul.replaceChildren(li); return; }
-    ul.replaceChildren(...rows.map((r) => {
-      const li = document.createElement('li');
-      const b = nameBtn(r);
-      const w = document.createElement('span'); w.className = 'ssd-what'; w.textContent = (ent === 'الكل' ? ' (' + r.entity + ')' : '') + ': ينقصه ' + r.missing;
-      li.append(b, w, editBtn(r.id)); return li;
-    }));
-  });
-
-})();
-
-;
-
-const HEAD=['الاسم','رقم الضمان','تاريخ الاحتساب','الراتب عند التعيين','الراتب الحالي','الترقيات','الحالة','تاريخ الخروج','ملاحظة'];
-function buildSheets(emps,staff){const byId={};staff.forEach(s=>byId[s.id]=s);
- const pad=(rows,w,n)=>{while(rows.length<n)rows.push(Array(w).fill(''));return rows};
- const tab=ent=>pad([HEAD,...emps.filter(e=>e.entity===ent).sort((a,b)=>String(a.id).localeCompare(String(b.id))).map(e=>{const s=byId[e.id]||{};
-  return[e.name||'',e.ssn||'',e.start||'',e.salary??'',s.current_salary??'',(e.promotions||[]).map(p=>p.date+': '+p.salary).join(' | '),s.status||'',e.left_date||'',e.note||'']})],9,100);
- const sum=['شركة','منظمة'].map(n=>{const r=staff.filter(s=>s.entity===n&&s.status!=='غادر'&&s.status!=='سيتم الاحتساب قريباً');return[n,r.length,r.reduce((t,s)=>t+(s.current_salary||0),0)]});
- return{'الشركة':tab('شركة'),'المنظمة':tab('منظمة'),'الملخص':[['الجهة','الموظفون الحاليون','إجمالي الرواتب الشهرية'],...sum]}}
-(async()=>{
-const bar=document.getElementById('sync-msg'),btn=document.getElementById('sync-now');
-const say=t=>{bar.textContent=t};
-const db=await claude.use('db'),mcp=await claude.use('mcp');
-if(!db||!mcp){say('الربط غير متاح.');btn.hidden=true;return}
-let busy=false,again=false,timer,failed=false;
-async function run(force){
- if(busy){again=true;return}
- const E=dash.data('employees'),S=dash.data('staff');
- if(E.status!=='ok'||S.status!=='ok'||!E.data.length)return;
- busy=true;
- try{
-  const sheets=buildSheets(E.data,S.data),hash=JSON.stringify(sheets);
-  const stateRef=db.doc('data/hr/sync/state'),st=await stateRef.get();
-  if(force||!st.exists||st.data().hash!==hash){
-   say('جاري تحديث شيت التقارير…');
-   await mcp.report(sheets);
-   await stateRef.set({hash});
+  const save = async (id, patch) => { const { id: _, ...rest } = emp(id) || {}; const row = { ...rest, ...patch }; await (await getDb()).doc(EMP + '/' + id).set(row); };
+  const say = (id, text, cls) => { $(id).textContent = text; $(id).className = 'msg ' + (cls || ''); };
+  const why = (e) => { console.error(e); return e && e.code === 'old_script' ? 'السكربت بعده قديم، لازم يتحدّث قبل ما تحفظ الرواتب.' : 'ما انحفظ. تأكد من النت وحاول مرة ثانية.'; };
+  const locked = async (form, fn) => { const b = form.querySelector('[type=submit]'); if (b.disabled) return; form.querySelectorAll('.acts button').forEach((x) => { x.disabled = true; }); try { await fn(); } finally { form.querySelectorAll('.acts button').forEach((x) => { x.disabled = false; }); } };
+  async function addDoc(empId, { file, kind, title }) {
+    const assets = await claude.use('assets'); if (!assets) throw new Error('no assets');
+    const up = await assets.upload(file), type = up.contentType || file.type || null;
+    await (await getDb()).collection(DOCS).add({ emp_id: empId, kind, title: title || null, file_name: file.name || null, content_type: type, size: up.sizeBytes || file.size || null, asset_id: up.id, uploaded_at: new Date().toISOString() });
+    return { id: up.id, type: type || '' };
   }
-  failed=false;say('✅ البيانات محفوظة بالشيت والدرايف — '+new Date().toLocaleTimeString('ar-IQ'));
- }catch(err){failed=true;again=false;console.error(err);say('⚠️ لم يكتمل تحديث الشيت: '+(err.message||err.code)+' — اضغط «مزامنة الآن»')}
- busy=false;if(again){again=false;schedule()}
-}
-function schedule(){if(failed)return;clearTimeout(timer);timer=setTimeout(()=>run(false),1500)}
-dash.onData(schedule);btn.onclick=()=>{failed=false;run(true)};schedule();
+
+  // ---------- فورمة الموظف ----------
+  const F = ['name', 'entity', 'ssn', 'start', 'salary', 'hire_date', 'pay_salary', 'left_date', 'note'], NUMS = ['salary', 'pay_salary'], DATES = ['start', 'hire_date', 'left_date'];
+  let editing = null, queue = [], delAsked = false;
+  const toggles = () => { $('reg-fields').hidden = !$('f_reg').checked; $('pay-fields').hidden = !$('f_payroll').checked; };
+  const drawQueue = () => $('queue').replaceChildren(...queue.map((q, i) => { const b = el('button', { type: 'button', className: 'btn bad' }, 'إزالة'); b.dataset.unqueue = i; return el('li', {}, [q.kind, q.title, q.file.name].filter(Boolean).join('، '), b); }));
+  function openForm(id, tick) {
+    const e = id ? emp(id) : null; editing = e ? id : null; queue = []; delAsked = false;
+    $('emp-form').reset(); drawQueue(); say('emp-msg', '');
+    $('emp-title').textContent = e ? 'تعديل بيانات الموظف' : 'إضافة موظف';
+    for (const f of F) $('f_' + f).value = e && e[f] != null ? e[f] : f === 'entity' ? 'شركة' : '';
+    $('f_reg').checked = e ? !!e.entity || tick === 'reg' : tab === 'social';
+    $('f_payroll').checked = e ? e.payroll === 'نعم' || tick === 'pay' : tab !== 'social';
+    $('pay-hint').textContent = e && (e.raises || []).length ? 'راتبه قبل أول ترقية. الراتب الحالي يتغير من سجل الترقيات.' : 'راتبه هسه. الزيادات الجاية تنسجل كترقية.';
+    $('left-field').hidden = !e; $('emp-del').hidden = !e; $('emp-del').textContent = 'حذف الموظف';
+    // بالتعديل: نخفي قسم التبويبة الثانية إذا الموظف مسجل بيها أصلاً
+    const both = e && $('f_reg').checked && $('f_payroll').checked && !tick;
+    $('f_reg').closest('fieldset').hidden = both && tab !== 'social'; $('f_payroll').closest('fieldset').hidden = both && tab === 'social';
+    toggles(); $('emp-dlg').showModal(); $('emp-dlg').scrollTop = 0;
+  }
+  const takeFile = (msg) => {
+    const file = $('q_file').files[0]; if (!file) return false;
+    if (file.size > MAX) { say(msg, 'الملف أكبر من 20 ميغابايت.', 'err'); return null; }
+    queue.push({ file, kind: $('q_kind').value, title: $('q_title').value.trim() }); $('q_file').value = ''; $('q_title').value = ''; drawQueue(); return true;
+  };
+  async function submitEmp() {
+    const row = {};
+    for (const f of F) { const v = $('f_' + f).value.trim(); row[f] = v === '' ? null : NUMS.includes(f) ? num(v) : v; }
+    const bad = (t, f) => { say('emp-msg', t, 'err'); if (f) $(f).focus(); };
+    if (!row.name) return bad('اكتب اسم الموظف.', 'f_name');
+    if (!$('f_reg').checked && !$('f_payroll').checked) return bad('أشّر وحدة على الأقل: الضمان، أو الرواتب والترقيات.');
+    for (const f of [...DATES, ...NUMS]) if (!$('f_' + f).validity.valid) return bad('أكو تاريخ أو رقم مو صحيح.', 'f_' + f);
+    if (!$('f_reg').checked) row.entity = null;
+    row.payroll = $('f_payroll').checked ? 'نعم' : null;
+    const photo = $('f_photo').files[0];
+    if (photo && photo.size > MAX) return bad('الصورة أكبر من 20 ميغابايت.');
+    if (takeFile('emp-msg') === null) return;
+    const id = editing || 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), isNew = !editing;
+    say('emp-msg', photo || queue.length ? 'جاري الحفظ ورفع الملفات…' : 'جاري الحفظ…');
+    try { if (isNew) { row.promotions = []; row.raises = []; } await save(id, row); } catch (e) { return bad(why(e)); }
+    editing = id; // إذا فشل رفع ملف وانضغط حفظ مرة ثانية ما يتكرر الموظف
+    let failed = 0;
+    if (photo) try { const a = await claude.use('assets'); await save(id, { photo_asset: (await a.upload(photo)).id }); $('f_photo').value = ''; } catch (e) { console.error(e); failed++; }
+    const rest = []; for (const q of queue) try { await addDoc(id, q); } catch (e) { console.error(e); rest.push(q); failed++; }
+    queue = rest; drawQueue();
+    if (failed) return bad('انحفظ الموظف، بس أكو ملف ما انرفع. اضغط حفظ حتى يحاول مرة ثانية.');
+    $('emp-dlg').close(); openProfile(id); notice = '✓ انحفظ.'; renderProfile();
+  }
+
+  // ---------- فورمة الترقية (الفعلية أو راتب الضمان) ----------
+  let raise = null;
+  function openRaise(empId, kind, idx) {
+    const e = emp(empId); if (!e) return; const v = view(e), cur = idx != null ? (kind === 'raises' ? v.raises : e.promotions)[idx] : null;
+    raise = { empId, kind, cur, asked: false }; const real = kind === 'raises';
+    $('raise-form').reset(); say('raise-msg', '');
+    $('raise-title').textContent = (cur ? 'تعديل ' : real ? 'تسجيل ' : 'تغيير ') + (real ? 'ترقية' : 'راتب الضمان') + `: ${v.name}`;
+    $('r-from-field').hidden = !real;
+    $('r_date').value = cur ? cur.date : today(); $('r_from').value = (cur ? cur.from_salary : real ? v.actual : null) ?? ''; $('r_salary').value = cur ? cur.salary : ''; $('r_note').value = cur && cur.note || '';
+    $('raise-del').hidden = !cur; $('raise-del').textContent = 'حذف';
+    $('raise-dlg').showModal(); if (!cur) $('r_salary').focus();
+  }
+  const same = (a, b) => a.date === b.date && num(a.salary) === num(b.salary) && (a.note || null) === (b.note || null);
+  // نبني القائمة من آخر نسخة وقت الحفظ، ونشيل منها السطر اللي ديتعدل
+  const without = () => { const list = [...(emp(raise.empId)[raise.kind] || [])]; if (raise.cur) { const i = list.findIndex((x) => same(x, raise.cur)); if (i >= 0) list.splice(i, 1); } return list; };
+  async function saveRaise(list, done) {
+    say('raise-msg', 'جاري الحفظ…');
+    try { await save(raise.empId, { [raise.kind]: list.sort(byDate) }); } catch (e) { return say('raise-msg', why(e), 'err'); }
+    $('raise-dlg').close(); openProfile(raise.empId); notice = done; renderProfile();
+  }
+  async function submitRaise() {
+    const date = $('r_date').value, salary = num($('r_salary').value), from_salary = num($('r_from').value);
+    if (!isD(date) || !$('r_date').validity.valid || !salary || salary < 0 || !$('r_from').validity.valid) return say('raise-msg', 'اكتب التاريخ والراتب الجديد.', 'err');
+    const item = { date, salary, note: $('r_note').value.trim() || null }; if (raise.kind === 'raises') item.from_salary = from_salary;
+    await saveRaise([...without(), item], '✓ انحفظت.');
+  }
+
+  // ---------- الأحداث ----------
+  const setTab = (t, link) => { if (!TABS[t]) return; if (t !== tab) filter = null; tab = t; render(); if (link) try { history.replaceState(null, '', '#' + t); } catch (e) {} };
+  function wire() {
+    document.querySelectorAll('[data-kinds]').forEach((s) => s.append(...KINDS.map((k) => el('option', {}, k))));
+    [period.from, period.to] = preset('this-year');
+    $('hr').addEventListener('click', async (ev) => {
+      const t = ev.target, b = t.closest('button');
+      if (t.tagName === 'DIALOG' && t.id === 'profile') { t.close(); return; } // ضغطة برا ملف الموظف تسده
+      if (!b) return; const d = b.dataset;
+      if (d.go) setTab(d.go, true);
+      else if (d.filter) { filter = filter === d.filter || d.filter === 'all' ? null : d.filter; render(); }
+      else if (b.id === 'big') { const k = TABS[tab].big.key; filter = filter === k || k === 'all' ? null : k; render(); }
+      else if (b.id === 'add-btn') openForm(null);
+      else if (d.open) openProfile(d.open);
+      else if (d.raise) openRaise(d.raise, 'raises');
+      else if ('close' in d) b.closest('dialog').close();
+      else if (d.preset) { [period.from, period.to] = preset(d.preset); render(); }
+      else if (d.unqueue) { queue.splice(+d.unqueue, 1); drawQueue(); }
+      else if (b.id === 'q_add') { say('emp-msg', ''); if (takeFile('emp-msg') === false) say('emp-msg', 'اختار الملف أول.', 'err'); }
+      else if (b.id === 'emp-del') {
+        if (!delAsked) { delAsked = true; b.textContent = 'تأكيد: ينحذف من كل التبويبات'; return; }
+        locked($('emp-form'), async () => { try { await (await getDb()).doc(EMP + '/' + editing).delete(); profileId = null; $('emp-dlg').close(); if ($('profile').open) $('profile').close(); } catch (e) { say('emp-msg', why(e), 'err'); } });
+      } else if (b.id === 'raise-del') {
+        if (!raise.asked) { raise.asked = true; b.textContent = 'تأكيد الحذف'; return; }
+        locked($('raise-form'), () => saveRaise(without(), '✓ انحذفت.'));
+      } else if (d.act === 'edit') openForm(profileId);
+      else if (d.act === 'edit-pay') openForm(profileId, 'pay');
+      else if (d.act === 'edit-reg') openForm(profileId, 'reg');
+      else if (d.act === 'raise') openRaise(profileId, 'raises');
+      else if (d.act === 'ssd-raise') openRaise(profileId, 'promotions');
+      else if (d.act === 'log') openRaise(profileId, d.kind, +d.val);
+      else if (d.act === 'upload') { $('up-form').reset(); say('up-msg', ''); $('up-dlg').showModal(); }
+      else if (d.act === 'doc-del') {
+        if (asked !== d.val) { asked = d.val; renderProfile(); return; }
+        b.disabled = true; const doc = store.docs.find((x) => x.id === d.val);
+        try { await (await getDb()).doc(DOCS + '/' + d.val).delete(); const a = await claude.use('assets'); if (a && doc && doc.asset_id) await a.delete(doc.asset_id).catch(() => {}); notice = '✓ انحذف المستمسك.'; } catch (e) { console.error(e); notice = 'ما انحذف المستمسك. حاول مرة ثانية.'; }
+        asked = null; if (profileId) renderProfile();
+      }
+    });
+    $('profile').addEventListener('close', () => { profileId = null; });
+    $('f_reg').onchange = $('f_payroll').onchange = toggles;
+    for (const k of ['from', 'to']) $('p-' + k).onchange = (ev) => { if (isD(ev.target.value) && ev.target.validity.valid) { period[k] = ev.target.value; render(); } };
+    const onSubmit = (id, fn) => $(id).addEventListener('submit', (ev) => { ev.preventDefault(); locked(ev.target, fn); });
+    onSubmit('emp-form', submitEmp); onSubmit('raise-form', submitRaise);
+    onSubmit('up-form', async () => {
+      const file = $('u_file').files[0], id = profileId, kind = $('u_kind').value;
+      if (!file || file.size > MAX) return say('up-msg', 'اختار صورة أو PDF أقل من 20 ميغابايت.', 'err');
+      say('up-msg', 'جاري الرفع…');
+      try { const up = await addDoc(id, { file, kind, title: $('u_title').value.trim() }); if (kind === 'صورة شخصية' && /^image\//.test(up.type)) await save(id, { photo_asset: up.id }); } catch (e) { console.error(e); return say('up-msg', 'ما انرفع الملف. حاول مرة ثانية.', 'err'); }
+      $('up-dlg').close(); notice = '✓ انرفع المستمسك.'; if (profileId) renderProfile();
+    });
+    addEventListener('hashchange', () => setTab(location.hash.slice(1)));
+    setTab(location.hash.slice(1)); render();
+  }
+
+  // إذا نزلت نسخة جديدة والفورمة مفتوحة (داخل Claude) نرجّع اللي انكتب، ما عدا رقم الضمان
+  let saved = null;
+  const FORMV = ['f_reg', 'f_payroll', ...F.filter((f) => f !== 'ssn').map((f) => 'f_' + f)], RV = ['r_date', 'r_from', 'r_salary', 'r_note'];
+  const grab = (ids) => Object.fromEntries(ids.map((i) => [i, $(i).type === 'checkbox' ? $(i).checked : $(i).value]));
+  const put = (vals) => { for (const i in vals) if ($(i)) $(i).type === 'checkbox' ? $(i).checked = vals[i] : $(i).value = vals[i]; };
+  const hot = window.claude && claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(() => ({ tab, filter, profileId, form: $('emp-dlg').open ? { id: editing, v: grab(FORMV) } : null, raise: $('raise-dlg').open && !raise.cur ? { id: raise.empId, kind: raise.kind, v: grab(RV) } : null }));
+  if (hot && hot.ready) hot.ready((d) => { saved = d && d.tab ? d : null; restore(); });
+  function restore() {
+    if (!saved || !store.employees) return; const s = saved; saved = null;
+    tab = TABS[s.tab] ? s.tab : tab; filter = s.filter in TABS[tab].filters ? s.filter : null; render();
+    if (s.profileId && emp(s.profileId)) openProfile(s.profileId);
+    if (s.form && (!s.form.id || emp(s.form.id))) { openForm(s.form.id); put(s.form.v); toggles(); }
+    if (s.raise && emp(s.raise.id)) { openRaise(s.raise.id, s.raise.kind); put(s.raise.v); }
+  }
+
+  async function start() {
+    wire();
+    const db = await claude.use('db');
+    if (!db) { $('cards').replaceChildren(el('p', { className: 'empty' }, 'ما انفتحت البيانات. سجّل دخول وافتح الصفحة من جديد.')); return; }
+    for (const [n, path] of [['employees', EMP], ['docs', DOCS]]) db.collection(path).onSnapshot((s) => { store[n] = s.docs.map((d) => ({ ...d.data(), id: d.id })); render(); if (n === 'employees') restore(); subs.forEach((f) => f()); }, (e) => console.error(e));
+  }
+  document.readyState === 'loading' ? addEventListener('DOMContentLoaded', start) : start();
+
+  // تبويبات شيت التقارير (الشركة، المنظمة، الملخص): بيانات الضمان بس
+  function reportSheets() {
+    const HEAD = ['الاسم', 'رقم الضمان', 'تاريخ الاحتساب', 'الراتب عند التعيين', 'الراتب الحالي', 'الترقيات', 'الحالة', 'تاريخ الخروج', 'ملاحظة'];
+    const all = staff(), byId = new Map(all.map((v) => [v.id, v]));
+    const page = (ent) => {
+      const rows = [HEAD, ...store.employees.filter((e) => e.entity === ent).sort((a, b) => String(a.id).localeCompare(String(b.id))).map((e) => { const v = byId.get(e.id); return [e.name || '', e.ssn || '', e.start || '', e.salary ?? '', v.current_salary ?? '', (e.promotions || []).map((p) => p.date + ': ' + p.salary).join(' | '), v.status, e.left_date || '', e.note || '']; })];
+      while (rows.length < 100) rows.push(Array(9).fill('')); return rows;
+    };
+    const sum = ['شركة', 'منظمة'].map((n) => { const r = all.filter((v) => v.entity === n && v.current); return [n, r.length, r.reduce((t, v) => t + (v.current_salary || 0), 0)]; });
+    return { 'الشركة': page('شركة'), 'المنظمة': page('منظمة'), 'الملخص': [['الجهة', 'الموظفون الحاليون', 'إجمالي الرواتب الشهرية'], ...sum] };
+  }
+  return { onData: (f) => subs.push(f), employees: () => store.employees, docs: () => store.docs, reportSheets, view };
 })();

@@ -22,6 +22,7 @@
 
   // ---------- البيانات ----------
   const COL = { "data/hr/employees": "employees", "data/hr/docs": "docs" };
+  let version = 1; // نسخة السكربت: 2 وفوق تحفظ الراتب الفعلي والترقيات
   const data = { employees: [], docs: [] }, subs = { employees: [], docs: [] };
   const clone = v => JSON.parse(JSON.stringify(v));
   const fromServer = (n, x) => n === "docs" ? Object.assign({}, x, { asset_id: x.drive_id }) : x;
@@ -36,7 +37,7 @@
   function pull() {
     if (pulling) return pulling;
     pulling = get().then(j => {
-      data.employees = j.employees || []; data.docs = (j.docs || []).map(x => fromServer("docs", x));
+      version = j.v || 1; data.employees = j.employees || []; data.docs = (j.docs || []).map(x => fromServer("docs", x));
       emit("employees"); emit("docs");
     }).catch(e => { for (const n in subs) subs[n].forEach(s => s.bad && s.bad(e)); throw e; }).finally(() => { pulling = null; });
     return pulling;
@@ -68,6 +69,8 @@
         id,
         async get() { const x = data[n].find(r => r.id === id); return { id, exists: !!x, data: () => x && clone(x) }; },
         async set(d) {
+          // السكربت القديم يضيّع حقول الرواتب بصمت، فنوقف قبل ما نحفظ
+          if (n === "employees" && version < 2 && (d.payroll || (d.raises || []).length)) { await pull().catch(() => {}); if (version < 2) throw fail({ error: "old_script" }); }
           await post({ op: "set", col: n, id, data: toServer(n, d) });
           data[n] = data[n].filter(x => x.id !== id).concat(fromServer(n, Object.assign(toServer(n, d), { id }))); emit(n);
         },
@@ -134,7 +137,7 @@
     const c = cfg();
     const box = document.createElement("div");
     box.id = "ssd-gate";
-    box.innerHTML = '<form class="card"><h2>الضمان الاجتماعي</h2><p>اكتب الرمز السري حتى تفتح البيانات.</p>' +
+    box.innerHTML = '<form dir="rtl"><h2>إدارة الموظفين</h2><p>اكتب الرمز السري حتى تفتح البيانات.</p>' +
       '<label>الرمز السري<input id="ssd-key" type="password" autocomplete="current-password" required></label>' +
       '<button type="submit">دخول</button><p id="ssd-msg" role="status"></p></form>';
     document.body.appendChild(box);
@@ -159,7 +162,7 @@
     const b = document.createElement("button");
     b.type = "button"; b.id = "ssd-logout"; b.textContent = "خروج";
     b.addEventListener("click", () => { localStorage.removeItem(LS_KEY); location.reload(); });
-    document.body.appendChild(b);
+    (document.querySelector("footer .chips") || document.body).appendChild(b);
     // تحديث تلقائي كل دقيقة وعند الرجوع للصفحة، حتى تبين تعديلات الأجهزة الثانية
     setInterval(() => { if (document.visibilityState === "visible") pull().catch(() => {}); }, 60000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pull().catch(() => {}); });
