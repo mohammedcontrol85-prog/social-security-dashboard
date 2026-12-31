@@ -115,8 +115,8 @@ window.hr = (() => {
       card: (v) => v.pay ? {
         cls: v.left ? '' : v.actual == null ? 'warn' : 'ok', amount: v.actual == null ? '؟' : fmt(v.actual),
         sub: v.left ? `خرج ${show(v.left_date)}` : v.waiting ? `يبدأ ${show(v.hire_date)}` : v.hire_date ? `تعيين ${show(v.hire_date)}` : 'بلا تاريخ تعيين',
-        pill: v.actual == null ? pill('ناقص راتب', 'warn') : pill(v.reg ? `الضمان ${fmt(v.current_salary)}` : 'بلا ضمان'),
-      } : { cls: '', amount: '—', sub: 'ما عنده راتب فعلي مسجل', pill: pill(`الضمان ${fmt(v.current_salary)}`) },
+        pill: v.actual == null ? pill('ناقص راتب', 'warn') : pill(v.worked ? v.worked.replace(/ \d+ يوم$/, '') : 'بلا مدة'),
+      } : { cls: '', amount: '—', sub: 'بالضمان بس', pill: pill('بلا راتب فعلي') },
     },
     promotions: {
       rows: (s) => s.filter((v) => v.pay && !v.left).sort((a, b) => (a.due || '9').localeCompare(b.due || '9') || byName(a, b)),
@@ -205,6 +205,7 @@ window.hr = (() => {
   // ---------- ملف الموظف ----------
   const act = (name, text, cls, val) => { const b = el('button', { type: 'button', className: 'btn ' + (cls || '') }, text); b.dataset.act = name; if (val != null) b.dataset.val = val; return b; };
   const logRow = (kind, i, date, text, note) => { const b = el('button', { type: 'button' }, el('span', { className: 'd' }, show(date)), el('span', {}, text), note && el('span', { className: 'd' }, note), el('span', { className: 'edit' }, 'تعديل')); b.dataset.act = 'log'; b.dataset.kind = kind; b.dataset.val = i; return el('li', {}, b); };
+  const newest = (a, b) => a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0; // الأحدث بالأعلى
   const plain = (date, text) => el('li', {}, el('span', { className: 'd' }, show(date)), el('span', {}, text));
   function renderProfile() {
     const e = emp(profileId); if (!e) { $('profile').close(); return; }
@@ -214,9 +215,10 @@ window.hr = (() => {
     if (notice) out.push(el('p', { className: 'msg good', role: 'status' }, notice));
     if (v.note || v.left_date) out.push(info([v.left_date && ['تاريخ الخروج', show(v.left_date)], v.note && ['ملاحظة', v.note]]));
 
-    if (v.pay) {
-      const hist = v.raises.map((r, i) => logRow('raises', i, r.date, ['ترقية: ', ...change(r.from_salary, r.salary)], r.note));
-      if (v.hire_date) hist.unshift(plain(v.hire_date, 'التعيين' + (num(e.pay_salary) != null ? ': ' + fmt(e.pay_salary) : '')));
+    // كل تبويبة تعرض تفاصيلها بس: الضمان لحاله، والراتب الفعلي لحاله
+    if (tab !== 'social') if (v.pay) {
+      const hist = v.raises.map((r, i) => [r.date, logRow('raises', i, r.date, ['ترقية: ', ...change(r.from_salary, r.salary)], r.note)]).reverse().sort(newest).map((x) => x[1]);
+      if (v.hire_date) hist.push(plain(v.hire_date, 'التعيين' + (num(e.pay_salary) != null ? ': ' + fmt(e.pay_salary) : '')));
       out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الراتب والترقيات'), act('raise', '+ تسجيل ترقية', 'main')),
         info([['الراتب الفعلي', v.actual == null ? 'ناقص' : fmt(v.actual) + ' د.ع'], ['تاريخ التعيين', v.hire_date ? show(v.hire_date) : 'ناقص'], ['مدة العمل', v.worked || '—'], ['الترقيات المسجلة', fmt(v.count)],
           !v.left && ['الترقية الجاية', v.next ? `مسجلة ${show(v.next.date)}` : !v.due ? 'ناقص التاريخ' : v.is_due ? `مستحقة من ${show(v.due)}` : show(v.due)]]),
@@ -224,9 +226,9 @@ window.hr = (() => {
         el('ul', { className: 'log' }, hist.length ? hist : el('li', {}, 'بعد ماكو ترقيات مسجلة.'))));
     } else out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الراتب والترقيات'), act('edit-pay', '+ راتبه الفعلي')), el('p', { className: 'empty' }, 'ما عنده راتب فعلي مسجل، فما يطلع بالرواتب والترقيات.')));
 
-    if (v.reg) {
-      const hist = (e.promotions || []).map((p, i) => logRow('promotions', i, p.date, 'راتب الضمان: ' + fmt(num(p.salary)), p.note));
-      if (v.start) hist.unshift(plain(v.start, 'بداية الاحتساب' + (v.salary_start != null ? ': ' + fmt(v.salary_start) : '')));
+    if (tab === 'social') if (v.reg) {
+      const hist = (e.promotions || []).map((p, i) => [String(p.date || ''), logRow('promotions', i, p.date, 'راتب الضمان: ' + fmt(num(p.salary)), p.note)]).reverse().sort(newest).map((x) => x[1]);
+      if (v.start) hist.push(plain(v.start, 'بداية الاحتساب' + (v.salary_start != null ? ': ' + fmt(v.salary_start) : '')));
       out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الضمان'), act('ssd-raise', '+ تغيير راتب الضمان')),
         info([['الحالة', v.status], ['الجهة', v.entity], ['رقم الضمان', v.ssn || 'ناقص'], ['راتب الضمان', v.current_salary == null ? 'ناقص' : fmt(v.current_salary) + ' د.ع'], ['تاريخ الاحتساب', v.start ? show(v.start) : 'ناقص'], ['مدة الخدمة', v.service || '—'],
           v.current_salary != null && v.current_salary !== v.salary_start && v.salary_start != null && ['مجموع الزيادات', fmt(v.current_salary - v.salary_start) + ' د.ع']]),
@@ -273,6 +275,9 @@ window.hr = (() => {
     $('f_payroll').checked = e ? e.payroll === 'نعم' || tick === 'pay' : tab !== 'social';
     $('pay-hint').textContent = e && (e.raises || []).length ? 'راتبه قبل أول ترقية. الراتب الحالي يتغير من سجل الترقيات.' : 'راتبه هسه. الزيادات الجاية تنسجل كترقية.';
     $('left-field').hidden = !e; $('emp-del').hidden = !e; $('emp-del').textContent = 'حذف الموظف';
+    // بالتعديل: نخفي قسم التبويبة الثانية إذا الموظف مسجل بيها أصلاً
+    const both = e && $('f_reg').checked && $('f_payroll').checked && !tick;
+    $('f_reg').closest('fieldset').hidden = both && tab !== 'social'; $('f_payroll').closest('fieldset').hidden = both && tab === 'social';
     toggles(); $('emp-dlg').showModal(); $('emp-dlg').scrollTop = 0;
   }
   const takeFile = (msg) => {
