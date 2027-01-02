@@ -221,19 +221,16 @@ window.hr = (() => {
 
   // ---------- ملف الموظف ----------
   const act = (name, text, cls, val) => { const b = el('button', { type: 'button', className: 'btn ' + (cls || '') }, text); b.dataset.act = name; if (val != null) b.dataset.val = val; return b; };
-  const logRow = (kind, i, date, text, note) => { const b = el('button', { type: 'button' }, el('span', { className: 'd' }, show(date)), el('span', {}, text), note && el('span', { className: 'd' }, note), el('span', { className: 'edit' }, 'تعديل')); b.dataset.act = 'log'; b.dataset.kind = kind; b.dataset.val = i; return el('li', {}, b); };
-  const newest = (a, b) => a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0; // الأحدث بالأعلى
-  const plain = (date, text) => el('li', {}, el('span', { className: 'd' }, show(date)), el('span', {}, text));
   // تسلسل الأحداث، الأحدث بالأعلى: المغادرة، بعدها الترقيات، والدخول آخر شي
-  function story(e, v, all) {
+  function story(e, v, pay, reg) {
     const list = [], add = (rank, cls, date, title, text, log) => list.push({ rank, cls, date: isD(date) ? date : '', title, text, log });
-    if (all && v.pay) add(0, 'start', v.hire_date, 'التعيين', num(e.pay_salary) != null && ['الراتب الفعلي ', fmt(e.pay_salary)]);
-    if (v.reg) {
+    if (pay && v.pay) add(0, 'start', v.hire_date, 'التعيين', num(e.pay_salary) != null && ['الراتب الفعلي ', fmt(e.pay_salary)]);
+    if (reg && v.reg) {
       add(1, 'in', v.start, 'دخول الضمان', [v.entity, v.salary_start != null && '، راتب ' + fmt(v.salary_start)]);
       let prev = v.salary_start;
-      (e.promotions || []).map((p, i) => ({ ...p, i })).sort(byDate).forEach((p) => { add(2, 'up', p.date, 'ترقية براتب الضمان', change(prev, num(p.salary)), ['promotions', p.i]); prev = num(p.salary); });
+      (e.promotions || []).map((p, i) => ({ ...p, i })).sort(byDate).forEach((p) => { add(2, 'up', p.date, 'ترقية براتب الضمان', [...change(prev, num(p.salary)), p.note && '، ' + p.note], ['promotions', p.i]); prev = num(p.salary); });
     }
-    if (all && v.pay) v.raises.forEach((r, i) => add(2, 'up', r.date, 'ترقية', change(r.from_salary, r.salary), ['raises', i]));
+    if (pay && v.pay) v.raises.forEach((r, i) => add(2, 'up', r.date, 'ترقية', [...change(r.from_salary, r.salary), r.note && '، ' + r.note], ['raises', i]));
     if (v.left_date) add(3, 'out', v.left_date, v.left ? 'المغادرة' : 'راح يغادر', v.note);
     list.sort((a, b) => (a.rank === 3) - (b.rank === 3) || a.date.localeCompare(b.date) || a.rank - b.rank).reverse();
     return el('ol', { className: 'story' }, list.map((x) => {
@@ -254,13 +251,10 @@ window.hr = (() => {
     // كل تبويبة تعرض تفاصيلها بس: الضمان لحاله، والراتب الفعلي لحاله. والمغادرون تعرض كل المسجل
     const gone = tab === 'left';
     if (gone ? v.pay : tab !== 'social') if (v.pay) {
-      const hist = v.raises.map((r, i) => [r.date, logRow('raises', i, r.date, ['ترقية: ', ...change(r.from_salary, r.salary)], r.note)]).reverse().sort(newest).map((x) => x[1]);
-      if (v.hire_date) hist.push(plain(v.hire_date, 'التعيين' + (num(e.pay_salary) != null ? ': ' + fmt(e.pay_salary) : '')));
       out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الراتب والترقيات'), act('raise', '+ تسجيل ترقية', 'main')),
         info([['الراتب الفعلي', v.actual == null ? 'ناقص' : fmt(v.actual) + ' د.ع'], ['تاريخ التعيين', v.hire_date ? show(v.hire_date) : 'ناقص'], ['مدة العمل', v.worked || '—'], ['الترقيات المسجلة', fmt(v.count)],
           !v.left && ['الترقية الجاية', v.next ? `مسجلة ${show(v.next.date)}` : !v.due ? 'ناقص التاريخ' : v.is_due ? `مستحقة من ${show(v.due)}` : show(v.due)]]),
-        !v.left && v.due && !v.next && el('div', { style: 'margin-top:12px;display:flex' }, barOf(v)),
-        !gone && el('ul', { className: 'log' }, hist.length ? hist : el('li', {}, 'بعد ماكو ترقيات مسجلة.'))));
+        !v.left && v.due && !v.next && el('div', { style: 'margin-top:12px;display:flex' }, barOf(v))));
     } else out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الراتب والترقيات'), act('edit-pay', '+ راتبه الفعلي')), el('p', { className: 'empty' }, 'ما عنده راتب فعلي مسجل، فما يطلع بالرواتب والترقيات.')));
 
     if (gone ? v.reg : tab === 'social') if (v.reg) {
@@ -269,7 +263,7 @@ window.hr = (() => {
           v.current_salary != null && v.current_salary !== v.salary_start && v.salary_start != null && ['مجموع الزيادات', fmt(v.current_salary - v.salary_start) + ' د.ع']])));
     } else out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'الضمان'), act('edit-reg', '+ تسجيله بالضمان')), el('p', { className: 'empty' }, 'ما مسجل بالضمان.')));
 
-    if (gone || (tab === 'social' && v.reg)) out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'تسلسل الأحداث')), story(e, v, gone)));
+    if (gone || (tab === 'social' ? v.reg : v.pay)) out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'تسلسل الأحداث')), story(e, v, gone || tab !== 'social', gone || tab === 'social')));
 
     const docs = (store.docs || []).filter((d) => d.emp_id === e.id).sort((a, b) => String(b.uploaded_at || '').localeCompare(String(a.uploaded_at || '')));
     out.push(el('section', { className: 'sec' }, el('div', { className: 'sec-head' }, el('h3', {}, 'المستمسكات'), act('upload', '+ رفع مستمسك', 'main')),
