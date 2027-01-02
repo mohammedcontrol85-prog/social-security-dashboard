@@ -115,6 +115,13 @@ legend { font-weight: 700; padding: 0 8px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 10px; margin-top: 12px; }
 .grid div { background: var(--bg); border-radius: 14px; padding: 8px 14px; }
 .grid span { display: block; color: var(--soft); font-size: 15px; } .grid b { font-size: 17px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.story { list-style: none; margin: 6px 0 0; padding: 0; }
+.story li { --dot: #e09a17; position: relative; padding-inline-start: 34px; padding-bottom: 12px; }
+.story li.in, .story li.start { --dot: #3f5be8; } .story li.up { --dot: #1f9d63; } .story li.out { --dot: #d7352b; }
+.story li::before { content: ''; position: absolute; inset-inline-start: 6px; top: 18px; width: 16px; height: 16px; border-radius: 50%; background: var(--dot); }
+.story li:not(:last-child)::after { content: ''; position: absolute; inset-inline-start: 13px; top: 38px; bottom: -14px; width: 2px; background: var(--line); }
+.story li > * { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; border: 0; border-radius: 14px; background: var(--bg); color: inherit; padding: 10px 14px; text-align: start; font-size: 16px; font-variant-numeric: tabular-nums; }
+.story .d, .story .t { color: var(--soft); } .story .t { grid-column: 1; } .story .edit { grid-column: 2; color: var(--c); font-weight: 600; }
 .log { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
 .log li, .log button { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; width: 100%; border: 0; border-radius: 14px; background: var(--bg); padding: 10px 14px; text-align: start; font-size: 16px; color: inherit; font-variant-numeric: tabular-nums; }
 .log li:has(> button) { padding: 0; }
